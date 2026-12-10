@@ -1,0 +1,68 @@
+// Package config は環境変数からアプリケーションの設定を読み込む。
+package config
+
+import (
+	"net"
+	"strconv"
+
+	"github.com/caarlos0/env/v11"
+	"github.com/cockroachdb/errors"
+)
+
+// envPrefix は Lixy が読む環境変数に共通で付ける接頭辞。
+const envPrefix = "LIXY_"
+
+// Config はアプリケーション全体の設定を表す。
+type Config struct {
+	Server ServerConfig `envPrefix:"SERVER_"`
+}
+
+// ServerConfig は HTTP サーバーの設定を表す。
+type ServerConfig struct {
+	// Host はサーバーが待ち受けるホスト。空の場合はすべてのインターフェースで待ち受ける。
+	Host string `env:"HOST"`
+	// Port はサーバーが待ち受けるポート番号。
+	Port int `env:"PORT" envDefault:"8080"`
+}
+
+// Addr は net.Listen などに渡せる "host:port" 形式のアドレスを返す。
+func (c ServerConfig) Addr() string {
+	return net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
+}
+
+// Load は環境変数から設定を読み込み、検証した結果を返す。
+func Load() (*Config, error) {
+	return load(env.Options{})
+}
+
+// load は opts に従って設定を読み込む。テストで環境変数を差し替えるために Load から分けている。
+func load(opts env.Options) (*Config, error) {
+	opts.Prefix = envPrefix
+
+	var cfg Config
+	if err := env.ParseWithOptions(&cfg, opts); err != nil {
+		return nil, errors.Wrap(err, "環境変数から設定を読み込めませんでした")
+	}
+
+	if err := cfg.validate(); err != nil {
+		return nil, errors.Wrap(err, "設定が不正です")
+	}
+
+	return &cfg, nil
+}
+
+func (c Config) validate() error {
+	return c.Server.validate()
+}
+
+func (c ServerConfig) validate() error {
+	const minPort, maxPort = 1, 65535
+	if c.Port < minPort || c.Port > maxPort {
+		return errors.Errorf(
+			"%sSERVER_PORT は %d から %d の範囲で指定してください: %d",
+			envPrefix, minPort, maxPort, c.Port,
+		)
+	}
+
+	return nil
+}
