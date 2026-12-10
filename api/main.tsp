@@ -1,4 +1,7 @@
 import "@typespec/http";
+import "./common.tsp";
+import "./auth.tsp";
+import "./session.tsp";
 
 using Http;
 
