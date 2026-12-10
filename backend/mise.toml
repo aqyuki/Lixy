@@ -1,4 +1,5 @@
 [tools]
+"github:mpyw/declscope" = "0.26.0"
 golangci-lint = "2.15.0"
 
 [tasks."check:lint"]
@@ -8,3 +9,11 @@ run = "golangci-lint run ./..."
 [tasks."fix:lint"]
 description = "golangci-lintで自動修正できる指摘を修正します。"
 run = "golangci-lint run --fix ./..."
+
+[tasks."check:declscope"]
+description = "declscopeで宣言の参照範囲を検証します。"
+run = "declscope ./..."
+
+[tasks."fix:declscope"]
+description = "declscopeで自動修正できる指摘を修正します。"
+run = "declscope -fix ./..."
