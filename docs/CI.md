@@ -31,3 +31,5 @@ flowchart
 ```
 
 Secret Scan と oxfmt 以外のジョブは、backend・api・frontend のうち関係するファイルが変わったときだけ実行する。どのファイルの変更でどのジョブが走るかは `.github/workflows/ci.yml` の `changes` ジョブで決めている。
+
+PR で保存したキャッシュは、PR がマージされたり閉じられたりしたときに `.github/workflows/cleanup-pr-cache.yml` で削除する。
