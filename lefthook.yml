@@ -3,5 +3,12 @@ pre-commit:
     oxfmt:
       run: pnpm exec oxfmt --write --no-error-on-unmatched-pattern {staged_files}
       stage_fixed: true
+
+    tsp-format:
+      root: api/
+      glob: '*.tsp'
+      run: pnpm exec tsp format {staged_files}
+      stage_fixed: true
+
     betterleaks:
       run: betterleaks git --pre-commit --staged --redact --no-banner --verbose
