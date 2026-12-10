@@ -2,6 +2,249 @@ openapi: 3.1.0
 info:
   title: Lixy API
   version: 0.0.0
-tags: []
-paths: {}
-components: {}
+tags:
+  - name: Auth
+  - name: Session
+paths:
+  /api/session:
+    get:
+      operationId: SessionApi_get
+      summary: セッションを取得する
+      description: |-
+        現在のセッションを取得する。
+
+        SPAは起動時にこのAPIを呼び、401が返ればログイン画面を表示する。
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          description: ログインしていない、またはセッションの有効期限が切れている。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      tags:
+        - Session
+      security:
+        - SessionCookieAuth: []
+  /auth/callback:
+    get:
+      operationId: Auth_callback
+      summary: ログインを完了する
+      description: |-
+        IdPからのリダイレクトを受け取り、ログインを完了する。
+
+        IdPのRedirect URIとして登録する。サーバーは次の順に処理する。
+
+        1. Cookieのstateとクエリの `state` が一致することを確かめる。
+        2. `iss` があれば、設定したIssuerと一致することを確かめる（RFC 9207）。
+        3. `code` とcode_verifierをトークンエンドポイントに送り、IDトークンを受け取る。
+        4. IDトークンの署名・`iss`・`aud`・`exp`・`nonce` を検証する。
+        5. `sub` が利用を許可したユーザーであることを確かめる。
+        6. セッションを作ってセッションCookieを発行し、`return_to` で指定されたパスへリダイレクトする。
+
+        失敗した場合はセッションを作らず、`/login?error={LoginErrorCode}` へリダイレクトする。
+        どちらの場合もログイン処理の途中の情報を持つCookieは消す。
+
+        クエリパラメータはIdPが付けるもので、成功時は `code` と `state`、失敗時は `error` と `state` が届く。
+        不足していても400にはせず、`invalid_request` として `/login` へリダイレクトする。
+      parameters:
+        - name: code
+          in: query
+          required: false
+          description: 認可コード。
+          schema:
+            type: string
+          explode: false
+        - name: state
+          in: query
+          required: false
+          description: 認可リクエストに付けたstate。
+          schema:
+            type: string
+          explode: false
+        - name: iss
+          in: query
+          required: false
+          description: 認可レスポンスを発行したIssuer（RFC 9207）。
+          schema:
+            type: string
+          explode: false
+        - name: error
+          in: query
+          required: false
+          description: IdPが返したエラーコード（`access_denied` など）。
+          schema:
+            type: string
+          explode: false
+        - name: error_description
+          in: query
+          required: false
+          description: IdPが返したエラーの説明。ログに残すだけで画面には出さない。
+          schema:
+            type: string
+          explode: false
+        - name: __Host-lixy_auth
+          in: cookie
+          required: false
+          description: ログイン処理の途中の情報を持つCookie。
+          schema:
+            type: string
+          explode: false
+      responses:
+        '302':
+          description: Redirection
+          headers:
+            Location:
+              required: true
+              description: |-
+                成功時は `return_to` で指定されたSPAのパス。
+                失敗時は `/login?error={LoginErrorCode}`。
+              schema:
+                type: string
+            Set-Cookie:
+              required: true
+              description: |-
+                成功時はセッションCookie（`__Host-lixy_session`）を発行する。
+                成功・失敗のどちらでも、ログイン処理の途中の情報を持つCookie（`__Host-lixy_auth`）を消す。
+              schema:
+                type: string
+      tags:
+        - Auth
+  /auth/login:
+    get:
+      operationId: Auth_login
+      summary: ログインを始める
+      description: |-
+        ログインを始める。
+
+        state・nonce・PKCEのcode_verifierを作ってCookieに保存し、IdPの認可エンドポイントへリダイレクトする。
+        認可リクエストには `response_type=code`、`scope=openid profile email`、`code_challenge_method=S256` を付ける。
+
+        すでにログインしていても、新しくログインをやり直す。
+      parameters:
+        - name: return_to
+          in: query
+          required: false
+          description: |-
+            ログイン後に戻るSPAのパス。`/` で始まる同一オリジンのパスだけを受け付ける。
+            `//` や `/\` で始まる値、絶対URLなど条件を満たさない値は無視して `/` に戻す。
+            省略した場合も `/` に戻す。
+          schema:
+            type: string
+          explode: false
+      responses:
+        '302':
+          description: Redirection
+          headers:
+            Location:
+              required: true
+              description: IdPの認可エンドポイントのURL。
+              schema:
+                type: string
+                format: uri
+            Set-Cookie:
+              required: true
+              description: ログイン処理の途中の情報を持つCookie（`__Host-lixy_auth`）を発行する。
+              schema:
+                type: string
+      tags:
+        - Auth
+  /auth/logout:
+    post:
+      operationId: Auth_logout
+      summary: ログアウトする
+      description: |-
+        ログアウトする。
+
+        サーバーのセッションを消し、セッションCookieを消して `/` へリダイレクトする。
+        IdPのセッションは終了させない。
+        ログインしていない状態で呼んでも同じ応答を返す。
+
+        CSRFは、セッションCookieを `SameSite=Lax` にして別サイトからのPOSTでは送られないようにして防ぐ。
+      parameters:
+        - name: __Host-lixy_session
+          in: cookie
+          required: false
+          description: セッションCookie。
+          schema:
+            type: string
+          explode: false
+      responses:
+        '303':
+          description: Redirection
+          headers:
+            Location:
+              required: true
+              description: 常に `/`。
+              schema:
+                type: string
+            Set-Cookie:
+              required: true
+              description: セッションCookie（`__Host-lixy_session`）を消す。
+              schema:
+                type: string
+      tags:
+        - Auth
+components:
+  schemas:
+    ApiError:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          description: エラーの種類を表す機械向けのコード。
+        message:
+          type: string
+          description: 人間向けの説明。表示には使わず、デバッグに使う。
+      description: APIがエラーを返すときの本文。
+    LoginErrorCode:
+      type: string
+      enum:
+        - access_denied
+        - user_not_allowed
+        - invalid_request
+        - idp_error
+      description: ログインに失敗したときに、`/login` へのリダイレクトで `error` クエリに付けるコード。
+    Session:
+      type: object
+      required:
+        - user
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+          description: ログインしているユーザー。
+      description: 現在のセッション。
+    User:
+      type: object
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          description: IdPでのユーザーの識別子（`sub` クレーム）。
+        name:
+          type: string
+          description: 表示名（`name` クレーム）。IdPが返さない場合は省略する。
+        email:
+          type: string
+          description: メールアドレス（`email` クレーム）。IdPが返さない場合は省略する。
+        pictureUrl:
+          type: string
+          format: uri
+          description: アイコン画像のURL（`picture` クレーム）。IdPが返さない場合は省略する。
+      description: ログインしているユーザー。値はIdPが発行したIDトークンのクレームから取る。
+  securitySchemes:
+    SessionCookieAuth:
+      type: apiKey
+      in: cookie
+      name: __Host-lixy_session
+      description: セッションCookieによる認証。
