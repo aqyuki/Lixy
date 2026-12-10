@@ -1,0 +1,6 @@
+# declscope の設定。README で推奨されている設定を使う。
+# https://github.com/mpyw/declscope#configuration
+rules:
+  naming:
+    qualify: ondemand
+    exported: true

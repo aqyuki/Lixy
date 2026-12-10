@@ -49,6 +49,53 @@ url = "https://github.com/betterleaks/betterleaks/releases/download/v1.10.1/bett
 url_api = "https://api.github.com/repos/betterleaks/betterleaks/releases/assets/740237680"
 provenance = "cosign"
 
+[[tools."github:mpyw/declscope"]]
+version = "0.26.0"
+backend = "github:mpyw/declscope"
+specifiers = ["0.26.0"]
+
+[tools."github:mpyw/declscope"."platforms.linux-arm64"]
+checksum = "sha256:d91cff14977e3f8906af39b8772840d67929552f5c04b5c8d68abda0d6e79172"
+url = "https://github.com/mpyw/declscope/releases/download/v0.26.0/declscope_0.26.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/mpyw/declscope/releases/assets/788093000"
+provenance = "github-attestations"
+
+[tools."github:mpyw/declscope"."platforms.linux-arm64-musl"]
+checksum = "sha256:d91cff14977e3f8906af39b8772840d67929552f5c04b5c8d68abda0d6e79172"
+url = "https://github.com/mpyw/declscope/releases/download/v0.26.0/declscope_0.26.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/mpyw/declscope/releases/assets/788093000"
+provenance = "github-attestations"
+
+[tools."github:mpyw/declscope"."platforms.linux-x64"]
+checksum = "sha256:e36a3394d3b6f590c82e48ff1c7d16c2d85437047acf617baa0ca223b64e766f"
+url = "https://github.com/mpyw/declscope/releases/download/v0.26.0/declscope_0.26.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/mpyw/declscope/releases/assets/788093063"
+provenance = "github-attestations"
+
+[tools."github:mpyw/declscope"."platforms.linux-x64-musl"]
+checksum = "sha256:e36a3394d3b6f590c82e48ff1c7d16c2d85437047acf617baa0ca223b64e766f"
+url = "https://github.com/mpyw/declscope/releases/download/v0.26.0/declscope_0.26.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/mpyw/declscope/releases/assets/788093063"
+provenance = "github-attestations"
+
+[tools."github:mpyw/declscope"."platforms.macos-arm64"]
+checksum = "sha256:a2ef41d481ca09d68caaeb67f164703363ca32f4a52ba9e86d0747fd52f9bedf"
+url = "https://github.com/mpyw/declscope/releases/download/v0.26.0/declscope_0.26.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/mpyw/declscope/releases/assets/788093007"
+provenance = "github-attestations"
+
+[tools."github:mpyw/declscope"."platforms.macos-x64"]
+checksum = "sha256:40de801e3a0513a40feec8915f5d340935af48f4864c08f267baa95745cfc28f"
+url = "https://github.com/mpyw/declscope/releases/download/v0.26.0/declscope_0.26.0_darwin_amd64.tar.gz"
+url_api = "https://api.github.com/repos/mpyw/declscope/releases/assets/788093004"
+provenance = "github-attestations"
+
+[tools."github:mpyw/declscope"."platforms.windows-x64"]
+checksum = "sha256:d3a4f6d2cebd568de005594d8a173509e74d16e88b2b183b6f8e4a92d74c4f71"
+url = "https://github.com/mpyw/declscope/releases/download/v0.26.0/declscope_0.26.0_windows_amd64.zip"
+url_api = "https://api.github.com/repos/mpyw/declscope/releases/assets/788093064"
+provenance = "github-attestations"
+
 [[tools.golangci-lint]]
 version = "2.15.0"
 backend = "aqua:golangci/golangci-lint"

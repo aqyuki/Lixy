@@ -8,6 +8,7 @@ flowchart
   oxfmt["oxfmt"]
   gomod["go mod tidy -diff"]
   golangci["golangci-lint"]
+  declscope["declscope"]
   go-test["go test ./..."]
   report-go-test["Test report"]
   go-generate["go generate ./..."]
@@ -22,6 +23,7 @@ flowchart
   secret --> tsp-format
   secret --> tsp-build
   gomod --> golangci
+  gomod --> declscope
   gomod --> go-test
   go-test --> report-go-test
   gomod --> go-generate
