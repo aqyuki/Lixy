@@ -1,0 +1,11 @@
+[tasks.build]
+description = "TypeSpecからOpenAPIを生成します。"
+run = "pnpm exec tsp compile ."
+
+[tasks."check:format"]
+description = "TypeSpecのファイルがフォーマットされているかを検証します。"
+run = "pnpm exec tsp format --check \"**/*.tsp\""
+
+[tasks."fix:format"]
+description = "TypeSpecのファイルをフォーマットします。"
+run = "pnpm exec tsp format \"**/*.tsp\""

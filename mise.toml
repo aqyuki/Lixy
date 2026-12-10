@@ -1,3 +1,9 @@
+monorepo_root = true
+
+[monorepo]
+config_roots = ["api"]
+lockfile = true
+
 [settings]
 lockfile = true
 
