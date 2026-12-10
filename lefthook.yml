@@ -10,5 +10,11 @@ pre-commit:
       run: pnpm exec tsp format {staged_files}
       stage_fixed: true
 
+    go-format:
+      root: backend/
+      glob: '*.go'
+      run: golangci-lint fmt {staged_files}
+      stage_fixed: true
+
     betterleaks:
       run: betterleaks git --pre-commit --staged --redact --no-banner --verbose
