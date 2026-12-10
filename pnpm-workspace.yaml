@@ -1,4 +1,6 @@
 packages:
   - api
+  - frontend/apps/*
+  - frontend/packages/*
 
 minimumReleaseAge: 10080 # 7days

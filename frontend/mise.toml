@@ -1,0 +1,18 @@
+[tasks."web:dev"]
+description = "開発サーバーを起動します。"
+dir = "{{config_root}}/apps/web"
+run = "pnpm exec react-router dev"
+
+[tasks."web:build"]
+description = "SPAモードでビルドし、apps/web/build/client に出力します。"
+dir = "{{config_root}}/apps/web"
+run = "pnpm exec react-router build"
+
+[tasks."web:typegen"]
+description = "React Routerのルートの型を生成します。"
+dir = "{{config_root}}/apps/web"
+run = "pnpm exec react-router typegen"
+
+[tasks."ui:add"]
+description = "shadcn/uiのコンポーネントを packages/ui に追加します。例: mise run //frontend:ui:add card"
+run = 'pnpm --filter @lixy/ui exec shadcn add -c "$MISE_CONFIG_ROOT/apps/web"'

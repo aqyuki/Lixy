@@ -1,7 +1,7 @@
 monorepo_root = true
 
 [monorepo]
-config_roots = ["api", "backend"]
+config_roots = ["api", "backend", "frontend"]
 lockfile = true
 
 [settings]
@@ -27,3 +27,13 @@ run = "pnpm exec oxfmt --check ./"
 [tasks."fix:oxfmt"]
 description = "oxfmtでファイルをフォーマットします。"
 run = "pnpm exec oxfmt --write ./"
+
+[tasks."check:oxlint"]
+description = "oxlintで静的解析と型チェックを行います。"
+depends = ["//frontend:web:typegen"]
+run = "pnpm exec oxlint"
+
+[tasks."fix:oxlint"]
+description = "oxlintで自動修正できる指摘を修正します。"
+depends = ["//frontend:web:typegen"]
+run = "pnpm exec oxlint --fix"
