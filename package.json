@@ -2,6 +2,9 @@
   "name": "Lixy",
   "private": true,
   "type": "module",
+  "devDependencies": {
+    "oxfmt": "0.81.0"
+  },
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
