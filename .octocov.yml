@@ -1,0 +1,27 @@
+# octocov の設定。CI の report-go-test ジョブで使う。
+# https://github.com/k1LoW/octocov
+
+coverage:
+  paths:
+    - backend/coverage.out
+
+testExecutionTime:
+  # テストは octocov とは別のジョブで実行するので、計測するステップを名前で指定する
+  steps:
+    - Run go test
+
+comment:
+  if: is_pull_request
+  updatePrevious: true
+
+summary:
+  if: true
+
+# レポートを GitHub Actions の Artifact に保存し、PR ではベースブランチのレポートと比較する
+report:
+  datastores:
+    - artifact://${GITHUB_REPOSITORY}
+
+diff:
+  datastores:
+    - artifact://${GITHUB_REPOSITORY}

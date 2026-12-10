@@ -1,0 +1,57 @@
+name: Set up Go
+description: Go をインストールし、モジュールのキャッシュとビルドのキャッシュを復元する。
+
+inputs:
+  build-cache-name:
+    description: |
+      ビルドのキャッシュをジョブごとに分けるための名前。
+      空ならビルドのキャッシュは復元しない。
+    required: false
+    default: ''
+
+outputs:
+  build-cache-key:
+    description: ビルドのキャッシュを保存するときのキー。save-go-build-cache に渡す。
+    value: ${{ steps.keys.outputs.build }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      id: setup-go
+      with:
+        go-version-file: backend/go.mod
+        cache: false
+
+    - id: keys
+      shell: bash
+      env:
+        GO_VERSION: ${{ steps.setup-go.outputs.go-version }}
+        BUILD_CACHE_NAME: ${{ inputs.build-cache-name }}
+        GO_SUM_HASH: ${{ hashFiles('backend/go.sum') }}
+      run: |
+        {
+          echo "mod=go-mod-${RUNNER_OS}-${GO_SUM_HASH}"
+          echo "mod-prefix=go-mod-${RUNNER_OS}-"
+          echo "build=go-build-${RUNNER_OS}-${GO_VERSION}-${BUILD_CACHE_NAME}-${GITHUB_SHA}"
+          echo "build-prefix=go-build-${RUNNER_OS}-${GO_VERSION}-${BUILD_CACHE_NAME}-"
+        } >> "$GITHUB_OUTPUT"
+
+    # モジュールは go.sum が同じなら中身も同じなので、キーが見つからなかったときだけ保存する
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/go/pkg/mod
+        key: ${{ steps.keys.outputs.mod }}
+        restore-keys: ${{ steps.keys.outputs.mod-prefix }}
+
+    # ビルドのキャッシュはコミットごとに変わるので、ここでは復元だけを行う。
+    # 保存は main への push のときだけ save-go-build-cache で行う。
+    # path は save-go-build-cache と同じにしないと復元できない。
+    - if: inputs.build-cache-name != ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/.cache/golangci-lint
+        key: ${{ steps.keys.outputs.build }}
+        restore-keys: ${{ steps.keys.outputs.build-prefix }}

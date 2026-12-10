@@ -1,0 +1,21 @@
+name: Save Go build cache
+description: |
+  Go のビルドのキャッシュを保存する。main への push のときだけ保存する。
+  PR は main のキャッシュを読めるので、PR ごとに保存してキャッシュの容量を使わないようにしている。
+
+inputs:
+  key:
+    description: setup-go の build-cache-key を渡す。
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # path は setup-go の復元と同じにする
+    - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/.cache/golangci-lint
+        key: ${{ inputs.key }}

@@ -1,0 +1,264 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # mise の postinstall フック（pnpm install と lefthook install）を止める。
+  # pnpm install は Node.js が要るジョブで個別に実行する。
+  MISE_NO_HOOKS: '1'
+
+jobs:
+  # 変更されたファイルから、どの領域のジョブを走らせるかを決める。
+  # if で飛ばしたジョブは skipped になり、必須チェックに指定していても成功扱いになる。
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      api: ${{ steps.filter.outputs.api }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            shared: &shared
+              - .github/workflows/ci.yml
+              - mise.toml
+              - mise.lock
+            node: &node
+              - .github/actions/setup-pnpm/**
+              - package.json
+              - pnpm-lock.yaml
+              - pnpm-workspace.yaml
+            backend:
+              - *shared
+              - .github/actions/setup-go/**
+              - .github/actions/save-go-build-cache/**
+              - .octocov.yml
+              - backend/**
+            api:
+              - *shared
+              - *node
+              - api/**
+            frontend:
+              - *shared
+              - *node
+              - '*.ts'
+              - frontend/**
+
+  secret-scan:
+    name: Secret Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - run: betterleaks git --redact --no-banner --verbose
+
+  # oxfmt は Markdown や YAML も含めリポジトリ全体を対象にするため、常に走らせる
+  oxfmt:
+    name: oxfmt
+    needs: [secret-scan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pnpm
+      - run: mise run check:oxfmt
+
+  # ---- backend ----
+  # Go のキャッシュは .github/actions/setup-go と save-go-build-cache で扱う。
+
+  # backend の後続ジョブは go-mod に依存するので、go-mod が skipped なら一緒に skipped になる。
+  # モジュールのキャッシュは最初に走るこのジョブで保存され、後続のジョブはそれを使う。
+  go-mod:
+    name: go mod tidy -diff
+    needs: [secret-scan, changes]
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - run: go mod tidy -diff
+        working-directory: backend
+
+  golangci-lint:
+    name: golangci-lint
+    needs: [go-mod]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        id: setup-go
+        with:
+          build-cache-name: golangci-lint
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - run: mise run //backend:check:lint
+      - uses: ./.github/actions/save-go-build-cache
+        with:
+          key: ${{ steps.setup-go.outputs.build-cache-key }}
+
+  go-test:
+    name: go test
+    needs: [go-mod]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        id: setup-go
+        with:
+          build-cache-name: go-test
+      # このステップ名は .octocov.yml の testExecutionTime.steps で参照している
+      - name: Run go test
+        run: go test -coverprofile=coverage.out ./...
+        working-directory: backend
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-coverage
+          path: backend/coverage.out
+          if-no-files-found: error
+          retention-days: 7
+      - uses: ./.github/actions/save-go-build-cache
+        with:
+          key: ${{ steps.setup-go.outputs.build-cache-key }}
+
+  # カバレッジとテストの実行時間を octocov で集計し、PR へのコメントとジョブサマリーに出す。
+  # 設定は .octocov.yml にある。
+  report-go-test:
+    name: Test report
+    needs: [go-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write # PR にコメントする
+      actions: read # テストの実行時間と、比較用の前回のレポートを読む
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: go-coverage
+          path: backend
+      - uses: k1LoW/octocov-action@a167dc0dee441b7ffc45e1b862ab55ec0d87f278 # v1.5.2
+        with:
+          version: v0.83.5
+
+  # 生成したファイルがコミットされているかを確かめる
+  go-generate:
+    name: go generate
+    needs: [go-mod]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        id: setup-go
+        with:
+          build-cache-name: go-generate
+      - run: go generate ./...
+        working-directory: backend
+      - name: Check generated files are up to date
+        run: |
+          git status --porcelain -- backend
+          test -z "$(git status --porcelain -- backend)"
+      - uses: ./.github/actions/save-go-build-cache
+        with:
+          key: ${{ steps.setup-go.outputs.build-cache-key }}
+
+  # ---- api ----
+
+  tsp-format:
+    name: tsp format
+    needs: [secret-scan, changes]
+    if: needs.changes.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pnpm
+      - run: mise run //api:check:format
+
+  # 生成した OpenAPI がコミットされているかを確かめる
+  tsp-build:
+    name: tsp build
+    needs: [secret-scan, changes]
+    if: needs.changes.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pnpm
+      - run: mise run //api:build
+      - name: Check generated files are up to date
+        run: |
+          git status --porcelain -- api/generated
+          test -z "$(git status --porcelain -- api/generated)"
+
+  # ---- frontend ----
+
+  # check:oxlint は先に React Router の typegen を実行する
+  oxlint:
+    name: oxlint
+    needs: [secret-scan, changes]
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pnpm
+      - run: mise run check:oxlint
+
+  web-build:
+    name: react-router build
+    needs: [secret-scan, changes]
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pnpm
+      - run: mise run //frontend:web:build
