@@ -2,8 +2,16 @@
 lockfile = true
 
 [tools]
+lefthook = "2.3.2"
 node = "26.15.0"
 pnpm = "12.28.0"
+
+[hooks.postinstall]
+task = "setup"
+
+[tasks."setup"]
+description = "プロジェクトの初期設定を行います。"
+run = ["pnpm install --frozen-lockfile", "lefthook install"]
 
 [tasks."check:oxfmt"]
 description = "oxfmtでファイルがフォーマットされているかを検証します。"
