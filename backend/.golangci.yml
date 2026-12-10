@@ -1,0 +1,70 @@
+version: '2'
+
+linters:
+  default: all
+  disable:
+    # not for me
+    - decorder
+    - embeddedstructfieldcheck
+    - err113
+    - exhaustruct_v5
+    - forbidigo
+    - funcorder
+    - gochecknoglobals
+    - gochecknoinits
+    - godox
+    - gosmopolitan
+    - grouper
+    - ireturn
+    - mnd
+    - nlreturn
+    - testpackage
+    - varnamelen
+    # Goの慣用的な書き方を禁止するもの
+    - noinlineerr
+    - nonamedreturns
+    # 複雑度の計測は gocognit だけにする
+    - cyclop
+    - funlen
+    - gocyclo
+    - maintidx
+    - nestif
+    # deprecated linters
+    - exhaustruct
+    - gomodguard
+    - wsl
+  settings:
+    depguard:
+      rules:
+        main:
+          list-mode: lax
+          files:
+            - $all
+          deny:
+            - pkg: errors
+              desc: use github.com/cockroachdb/errors instead
+            - pkg: github.com/pkg/errors
+              desc: use github.com/cockroachdb/errors instead
+    gocognit:
+      min-complexity: 20
+  exclusions:
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
+
+formatters:
+  enable:
+    - gci
+    - gofumpt
+    - golines
+  settings:
+    gofumpt:
+      extra:
+        group-params: true
+        clothe-returns: true
+        balance-calls: true
+
+run:
+  timeout: 5m

@@ -1,7 +1,7 @@
 monorepo_root = true
 
 [monorepo]
-config_roots = ["api"]
+config_roots = ["api", "backend"]
 lockfile = true
 
 [settings]
