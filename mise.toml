@@ -1,0 +1,39 @@
+monorepo_root = true
+
+[monorepo]
+config_roots = ["api", "backend", "frontend"]
+lockfile = true
+
+[settings]
+lockfile = true
+
+[tools]
+betterleaks = "1.10.1"
+lefthook = "2.3.2"
+node = "26.15.0"
+pnpm = "12.28.0"
+
+[hooks.postinstall]
+task = "setup"
+
+[tasks."setup"]
+description = "プロジェクトの初期設定を行います。"
+run = ["pnpm install --frozen-lockfile", "lefthook install"]
+
+[tasks."check:oxfmt"]
+description = "oxfmtでファイルがフォーマットされているかを検証します。"
+run = "pnpm exec oxfmt --check ./"
+
+[tasks."fix:oxfmt"]
+description = "oxfmtでファイルをフォーマットします。"
+run = "pnpm exec oxfmt --write ./"
+
+[tasks."check:oxlint"]
+description = "oxlintで静的解析と型チェックを行います。"
+depends = ["//frontend:web:typegen"]
+run = "pnpm exec oxlint"
+
+[tasks."fix:oxlint"]
+description = "oxlintで自動修正できる指摘を修正します。"
+depends = ["//frontend:web:typegen"]
+run = "pnpm exec oxlint --fix"

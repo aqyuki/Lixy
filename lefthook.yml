@@ -1,0 +1,25 @@
+pre-commit:
+  commands:
+    oxfmt:
+      run: pnpm exec oxfmt --write --no-error-on-unmatched-pattern {staged_files}
+      stage_fixed: true
+
+    oxlint:
+      glob: '*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'
+      # 型チェックに React Router のルートの型が要るため、先に生成する
+      run: mise run //frontend:web:typegen && pnpm exec oxlint {staged_files}
+
+    tsp-format:
+      root: api/
+      glob: '*.tsp'
+      run: pnpm exec tsp format {staged_files}
+      stage_fixed: true
+
+    go-format:
+      root: backend/
+      glob: '*.go'
+      run: golangci-lint fmt {staged_files}
+      stage_fixed: true
+
+    betterleaks:
+      run: betterleaks git --pre-commit --staged --redact --no-banner --verbose

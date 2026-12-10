@@ -1,0 +1,49 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "timezone": "Asia/Tokyo",
+  "schedule": ["* 9-11 * * 1"],
+  "prHourlyLimit": 0,
+  "postUpdateOptions": ["gomodTidy"],
+  "packageRules": [
+    {
+      "description": "pnpm-workspace.yaml の minimumReleaseAge（7日）に合わせる。公開から7日たっていないバージョンは pnpm install で弾かれるため。",
+      "matchManagers": ["npm"],
+      "minimumReleaseAge": "7 days"
+    },
+    {
+      "matchManagers": ["npm"],
+      "groupName": "npm"
+    },
+    {
+      "matchManagers": ["gomod"],
+      "groupName": "Go modules"
+    },
+    {
+      "matchManagers": ["mise"],
+      "groupName": "mise"
+    },
+    {
+      "description": "octocov 本体はワークフローの中で指定しているので、GitHub Actions と一緒に上げる",
+      "matchManagers": ["github-actions", "custom.regex"],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": "pnpm は mise.toml と package.json（packageManager、devEngines）の両方で指定しているので、ほかのグループから外してまとめて上げる",
+      "matchPackageNames": ["pnpm"],
+      "groupName": "pnpm"
+    }
+  ],
+  "customManagers": [
+    {
+      "description": "octocov-action の version で指定している octocov 本体を上げる",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/.+\\.ya?ml$/"],
+      "matchStrings": [
+        "uses: k1LoW/octocov-action@\\S+.*\\n\\s+with:\\n\\s+version: (?<currentValue>v\\S+)"
+      ],
+      "depNameTemplate": "k1LoW/octocov",
+      "datasourceTemplate": "github-releases"
+    }
+  ]
+}

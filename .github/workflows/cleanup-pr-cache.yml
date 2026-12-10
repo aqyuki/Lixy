@@ -1,0 +1,23 @@
+name: Cleanup PR cache
+
+# PR で保存したキャッシュは、PR を閉じたあとは使われない。
+# リポジトリのキャッシュ容量を空けるため、PR がマージされたり閉じられたりしたら削除する。
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  cleanup:
+    name: Delete caches of the PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # キャッシュを削除する
+    steps:
+      - run: gh cache delete --all --ref "$REF" --succeed-on-no-caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REF: refs/pull/${{ github.event.pull_request.number }}/merge

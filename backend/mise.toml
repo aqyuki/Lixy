@@ -1,0 +1,10 @@
+[tools]
+golangci-lint = "2.15.0"
+
+[tasks."check:lint"]
+description = "golangci-lintで静的解析を行います。"
+run = "golangci-lint run ./..."
+
+[tasks."fix:lint"]
+description = "golangci-lintで自動修正できる指摘を修正します。"
+run = "golangci-lint run --fix ./..."
