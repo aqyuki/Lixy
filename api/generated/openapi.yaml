@@ -5,7 +5,27 @@ info:
 tags:
   - name: Auth
   - name: Session
+  - name: Health
 paths:
+  /_/healthz:
+    get:
+      operationId: Health_get
+      summary: サーバーの状態を取得する
+      description: |-
+        サーバーが応答できることを確かめる。
+
+        運用での死活監視（liveness）に使う。DBなどの依存先の状態は確かめない。
+        認証は要らない。
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+      tags:
+        - Health
   /api/session:
     get:
       operationId: SessionApi_get
@@ -206,6 +226,17 @@ components:
           type: string
           description: 人間向けの説明。表示には使わず、デバッグに使う。
       description: APIがエラーを返すときの本文。
+    HealthStatus:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+          description: サーバーが応答できるときは常に `ok`。
+      description: サーバーの状態。
     LoginErrorCode:
       type: string
       enum:
