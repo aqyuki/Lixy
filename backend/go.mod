@@ -5,6 +5,7 @@ go 1.27.5
 require (
 	github.com/caarlos0/env/v11 v11.4.2
 	github.com/cockroachdb/errors v1.14.0
+	github.com/labstack/echo-otel/v5 v5.0.0
 	github.com/labstack/echo/v5 v5.4.7
 	go.opentelemetry.io/contrib/bridges/otelslog v0.21.1
 	go.opentelemetry.io/otel v1.48.0

@@ -5,12 +5,15 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/aqyuki/Lixy/backend/internal/logging"
+	echootel "github.com/labstack/echo-otel/v5"
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
 )
 
 // New はルート、エラーハンドラー、ミドルウェアを設定した Echo を返す。
 // Echo 自身のログも slog の既定のロガーに出すため、logging.Setup のあとに呼ぶ。
+// スパンとメトリクスは OpenTelemetry の既定の TracerProvider と MeterProvider で記録する。
 // ミドルウェアの順の理由は backend/docs/ARCHITECTURE.md の「ミドルウェア」に書く。
 func New() *echo.Echo {
 	e := echo.NewWithConfig(echo.Config{
@@ -23,7 +26,15 @@ func New() *echo.Echo {
 	e.Pre(middleware.RemoveTrailingSlash())
 
 	// Use のミドルウェアは、先に登録したものほど外側で動く。
-	e.Use(middleware.RequestID())
+	// 最も外側に置き、内側のミドルウェアとエラーハンドラーが出すログにも、このリクエストのスパンの trace_id と span_id を付ける。
+	e.Use(echootel.NewMiddlewareWithConfig(echootel.Config{}))
+	e.Use(middleware.RequestIDWithConfig(middleware.RequestIDConfig{
+		// ログに request_id を出せるよう、ID をリクエストの context にも入れる。
+		RequestIDHandler: func(c *echo.Context, id string) {
+			req := c.Request()
+			c.SetRequest(req.WithContext(logging.WithRequestID(req.Context(), id)))
+		},
+	}))
 	e.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
 		// エラーをここでエラーハンドラーに渡し、ログに出すステータスを実際の応答と揃える。
 		// 応答を書いたあとに Echo が改めてエラーハンドラーを呼んでも、handleError は何もしない。
@@ -34,7 +45,6 @@ func New() *echo.Echo {
 		LogLatency:    true,
 		LogRemoteIP:   true,
 		LogUserAgent:  true,
-		LogRequestID:  true,
 		LogValuesFunc: logRequest,
 	}))
 	// アクセスログより内側に置き、パニックをエラーとしてアクセスログとエラーハンドラーに渡す。
@@ -75,6 +85,7 @@ func handleHealthz(c *echo.Context) error {
 // logRequest は 1 つのリクエストのアクセスログを INFO で 1 件出す。
 // 4xx や 5xx でも INFO にし、エラーの内容は含めない。5xx のエラーの詳細は handleError が出す。
 // クエリには認可コードなどの秘密が入りうるため、クエリを除いたパスだけを出す。
+// request_id、trace_id、span_id は、ロガーのハンドラーがリクエストの context から足す。
 func logRequest(c *echo.Context, v middleware.RequestLoggerValues) error {
 	c.Logger().LogAttrs(c.Request().Context(), slog.LevelInfo, "リクエストを処理しました",
 		slog.String("method", v.Method),
@@ -83,7 +94,6 @@ func logRequest(c *echo.Context, v middleware.RequestLoggerValues) error {
 		slog.Duration("latency", v.Latency),
 		slog.String("remote_ip", v.RemoteIP),
 		slog.String("user_agent", v.UserAgent),
-		slog.String("request_id", v.RequestID),
 	)
 
 	return nil
@@ -109,9 +119,8 @@ func handleError(c *echo.Context, err error) {
 
 	// ステータスを持たないエラーは、標準のハンドラーが 500 で応答する。
 	if status := echo.StatusCode(err); status == 0 || status >= http.StatusInternalServerError {
-		// アクセスログと突き合わせられるよう、RequestID が応答のヘッダーに入れた ID も出す。
+		// アクセスログと突き合わせられるよう、リクエストの context を渡し、request_id と trace_id を出す。
 		slog.ErrorContext(c.Request().Context(), "リクエストを処理できませんでした",
-			slog.String("request_id", c.Response().Header().Get(echo.HeaderXRequestID)),
 			slog.Any("error", err),
 		)
 	}
