@@ -69,7 +69,6 @@ func run(cfg *config.Config) error {
 		},
 	}
 
-	// 停止のシグナルによる正常な停止では、Start は nil を返す。
 	if err := sc.Start(ctx, server.New()); err != nil {
 		return errors.Wrap(err, "サーバーを動かせませんでした")
 	}

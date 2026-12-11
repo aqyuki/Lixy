@@ -15,22 +15,17 @@ import (
 // New はルート、エラーハンドラー、ミドルウェアを設定した Echo を返す。
 // Echo 自身のログも slog の既定のロガーに出すため、logging.Setup のあとに呼ぶ。
 // スパンとメトリクスは OpenTelemetry の既定の TracerProvider と MeterProvider で記録する。
-// ミドルウェアの順の理由は backend/docs/ARCHITECTURE.md の「ミドルウェア」に書く。
+// ミドルウェアの順と設定の理由は backend/docs/ARCHITECTURE.md の「ミドルウェア」に書く。
 func New() *echo.Echo {
 	e := echo.NewWithConfig(echo.Config{
 		Logger:           slog.Default(),
 		HTTPErrorHandler: handleError,
 	})
 
-	// ルーティングより前にパスを書き換えるため、Use ではなく Pre に登録する。
-	// リダイレクトはせず、末尾のスラッシュを除いたパスのハンドラーで応答する。
 	e.Pre(middleware.RemoveTrailingSlash())
 
-	// Use のミドルウェアは、先に登録したものほど外側で動く。
-	// 最も外側に置き、内側のミドルウェアとエラーハンドラーが出すログにも、このリクエストのスパンの trace_id と span_id を付ける。
 	e.Use(echootel.NewMiddlewareWithConfig(echootel.Config{}))
 	e.Use(middleware.RequestIDWithConfig(middleware.RequestIDConfig{
-		// ログに request_id を出せるよう、ID をリクエストの context にも入れる。
 		RequestIDHandler: func(c *echo.Context, id string) {
 			req := c.Request()
 			c.SetRequest(req.WithContext(logging.WithRequestID(req.Context(), id)))
@@ -48,23 +43,16 @@ func New() *echo.Echo {
 		LogUserAgent:  true,
 		LogValuesFunc: logRequest,
 	}))
-	// アクセスログより内側に置き、パニックをエラーとしてアクセスログとエラーハンドラーに渡す。
 	e.Use(middleware.Recover())
-	// CSRF より外側に置き、CSRF で拒否した応答にもヘッダーを付ける。
-	// X-XSS-Protection は付けない。今のブラウザはこのヘッダーを無視し、使っていた古いブラウザでは XSS フィルター自体が悪用されうる。
 	e.Use(middleware.SecureWithConfig(middleware.SecureConfig{
 		ContentTypeNosniff: "nosniff",
 		XFrameOptions:      "SAMEORIGIN",
 	}))
 	e.Use(middleware.CSRFWithConfig(middleware.CSRFConfig{
-		Skipper: skipCSRF,
-		// 既定では Path を付けず、ブラウザは最初に Cookie を受け取ったパスのディレクトリにだけ Cookie を送る。
-		// SPA がどのパスへのリクエストでもトークンを使えるよう、/ にする。
-		CookiePath:   "/",
-		CookieSecure: true,
-		// フロントエンドと API は同じオリジンから配信するため、別サイトからのリクエストに Cookie を送らなくてよい。
+		Skipper:        skipCSRF,
+		CookiePath:     "/",
+		CookieSecure:   true,
 		CookieSameSite: http.SameSiteStrictMode,
-		// HttpOnly は付けない。SPA が Cookie のトークンを読んで X-CSRF-Token ヘッダーに入れるため。
 	}))
 
 	// /_/* は運用向けのエンドポイントに予約したパス。
@@ -84,10 +72,7 @@ func handleHealthz(c *echo.Context) error {
 }
 
 // logRequest は 1 つのリクエストのアクセスログを INFO で 1 件出す。
-// 4xx や 5xx でも INFO にし、エラーの内容は含めない。5xx のエラーの詳細は handleError が出す。
-// クエリには認可コードなどの秘密が入りうるため、クエリを除いたパスだけを出す。
-// request_id、trace_id、span_id は、ロガーのハンドラーがリクエストの context から足す。
-// 処理時間は単位をキーに含めた latency_ms に、ミリ秒の数値で出す。文字列にしないのは、ログの基盤で数値として集計できるようにするため。
+// 出す属性とその理由は backend/docs/ARCHITECTURE.md の「アクセスログ」に書く。
 func logRequest(c *echo.Context, v middleware.RequestLoggerValues) error {
 	c.Logger().LogAttrs(c.Request().Context(), slog.LevelInfo, "リクエストを処理しました",
 		slog.String("method", v.Method),
@@ -121,12 +106,10 @@ func handleError(c *echo.Context, err error) {
 
 	// ステータスを持たないエラーは、標準のハンドラーが 500 で応答する。
 	if status := echo.StatusCode(err); status == 0 || status >= http.StatusInternalServerError {
-		// アクセスログと突き合わせられるよう、リクエストの context を渡し、request_id と trace_id を出す。
 		slog.ErrorContext(c.Request().Context(), "リクエストを処理できませんでした",
 			slog.Any("error", err),
 		)
 	}
 
-	// false を渡し、内部のエラーの文言を応答の detail に含めない。
 	echo.ProblemDetailsHTTPErrorHandler(false)(c, err)
 }
