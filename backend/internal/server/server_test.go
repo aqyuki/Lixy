@@ -1,7 +1,10 @@
 package server
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"mime"
 	"net/http"
 	"net/http/httptest"
@@ -97,6 +100,120 @@ func TestInternalServerErrorHidesDetail(t *testing.T) {
 	if strings.Contains(rec.Body.String(), internalMessage) {
 		t.Errorf("本文に内部のエラーの文言が含まれる: %q", rec.Body.String())
 	}
+}
+
+func TestAccessLog(t *testing.T) {
+	t.Parallel()
+
+	const (
+		accessLogMessage = "リクエストを処理しました"
+		userAgent        = "lixy-test"
+	)
+
+	tests := []struct {
+		name       string
+		path       string
+		query      string
+		wantStatus int
+	}{
+		{
+			name:       "クエリを除いたパスを出す",
+			path:       "/_/healthz",
+			query:      "?code=secret",
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "定義していないパスもINFOで出す",
+			path:       "/_/missing",
+			query:      "",
+			wantStatus: http.StatusNotFound,
+		},
+		{
+			name:       "ハンドラーがエラーを返してもINFOで出す",
+			path:       "/_/fail",
+			query:      "",
+			wantStatus: http.StatusInternalServerError,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// テストは並行に動くため、slog の既定のロガーは書き換えずに Echo のロガーだけを差し替える。
+			var buf bytes.Buffer
+
+			e := New()
+			e.Logger = slog.New(slog.NewJSONHandler(&buf, nil))
+			e.GET("/_/fail", func(*echo.Context) error {
+				return errors.New("database connection refused")
+			})
+
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodGet,
+				tt.path+tt.query,
+				nil,
+			)
+			req.Header.Set("User-Agent", userAgent)
+			e.ServeHTTP(rec, req)
+
+			if strings.Contains(buf.String(), "secret") {
+				t.Errorf("ログにクエリの値が含まれる: %q", buf.String())
+			}
+
+			records := findLogRecords(t, &buf, accessLogMessage)
+			if len(records) != 1 {
+				t.Fatalf("アクセスログ = %d 件, want 1 件: %q", len(records), buf.String())
+			}
+
+			got := records[0]
+			want := map[string]any{
+				slog.LevelKey: slog.LevelInfo.String(),
+				"method":      http.MethodGet,
+				"path":        tt.path,
+				"status":      float64(tt.wantStatus),
+				"remote_ip":   "192.0.2.1",
+				"user_agent":  userAgent,
+			}
+
+			for key, wantValue := range want {
+				if got[key] != wantValue {
+					t.Errorf("%s = %v, want %v", key, got[key], wantValue)
+				}
+			}
+
+			if _, ok := got["latency"].(float64); !ok {
+				t.Errorf("latency が数値ではない: %v", got["latency"])
+			}
+		})
+	}
+}
+
+// findLogRecords は JSON で 1 行ずつ書かれたログから、msg が message のレコードを返す。
+func findLogRecords(t *testing.T, buf *bytes.Buffer, message string) []map[string]any {
+	t.Helper()
+
+	var records []map[string]any
+
+	scanner := bufio.NewScanner(buf)
+	for scanner.Scan() {
+		var record map[string]any
+		if err := json.Unmarshal(scanner.Bytes(), &record); err != nil {
+			t.Fatalf("ログを JSON として読めない: %v: %q", err, scanner.Text())
+		}
+
+		if record[slog.MessageKey] == message {
+			records = append(records, record)
+		}
+	}
+
+	if err := scanner.Err(); err != nil {
+		t.Fatalf("ログを読めない: %v", err)
+	}
+
+	return records
 }
 
 // assertProblemDetails は応答が wantStatus の RFC 9457 の Problem Details であることを確かめる。
