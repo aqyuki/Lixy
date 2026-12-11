@@ -1,5 +1,10 @@
 # Architecture
 
+この文書にはbackendとfrontendの両方に影響する設計判断を書く。片方の中だけで完結する設計判断は、それぞれ次の文書に書く。
+
+- backend: [`backend/docs/ARCHITECTURE.md`](../backend/docs/ARCHITECTURE.md)
+- frontend: [`frontend/docs/ARCHITECTURE.md`](../frontend/docs/ARCHITECTURE.md)
+
 ## 配信の構成
 
 LixyはGoのバイナリ1つでAPIとフロントエンドの両方を配信する。
@@ -41,15 +46,35 @@ Goのバイナリ（backend）
 
 #### React Routerの機能が一部使えなくなる
 
-SPAモードではサーバーでの描画（SSR）や、サーバーで動く `loader` と `action` を使えない。データの取得や更新は、`clientLoader` と `clientAction` からGoのAPIを呼んで行う。
+SPAモードではサーバーでの描画（SSR）や、サーバーで動く `loader` と `action` を使えない。代わりにどうデータを扱うかは [`frontend/docs/ARCHITECTURE.md`](../frontend/docs/ARCHITECTURE.md) に書く。
 
 フロントエンド用のサーバーを別に動かすと、配布と配信が複雑になる。それと比べて、これらの機能を使えないことは受け入れることにした。
+
+## パスの名前空間
+
+サーバーのパスのうち、次の3つは用途ごとの名前空間として予約する。
+
+| パス      | 用途                                           |
+| --------- | ---------------------------------------------- |
+| `/api/*`  | SPAがfetchで呼ぶAPI                            |
+| `/auth/*` | ブラウザの画面遷移で呼ぶ、ログインとログアウト |
+| `/_/*`    | ヘルスチェックなど、運用向けのエンドポイント   |
+
+この3つの名前空間の下で定義していないパスには404を返し、SPAのフォールバック（`index.html`）には流さない。フォールバックは定義していないパスにも200で `index.html` を返す。この3つの名前空間までフォールバックに流すと、存在しないAPIを呼んだSPAがHTMLを受け取ったり、パスを間違えたヘルスチェックが成功したりして、誤りに気づけない。
+
+## エラーの応答
+
+エラーの応答は RFC 9457 の Problem Details（`application/problem+json`）で返す。ただし、他のRFCなどで形式が決まっている場合はその形式に従う。
+
+- `type` には今は `about:blank` だけを使う。そのため、`title` はHTTPステータスコードの説明文（`Not Found` など）になる。
+- 拡張メンバーは必要になったときに追加する。
+
+ログインとログアウトの `/auth/*` は、この形式の対象外とする。ブラウザの画面遷移で呼ぶため、結果はリダイレクトで返し、ログインの失敗はリダイレクト先の `error` クエリで伝える。
 
 ## 認証
 
 ログインにはOIDCを使い、GoのサーバーがRelying Partyになる（Authorization Code Flow + PKCE）。トークンはサーバーだけが持ち、ブラウザにはセッションCookieだけを渡す。上で述べた同一オリジンの構成に合わせ、トークンをブラウザに置かないためである。
 
-- ログインとログアウトはブラウザの画面遷移で `/auth/*` を呼ぶ。SPAがfetchで呼ぶAPIは `/api/*` に置く。
 - Lixyは1人用なので、設定で許可したユーザー（`sub`）以外はIdPで認証できてもログインさせない。
 - ログアウトではLixyのセッションだけを消し、IdPのセッションは終了させない。
 

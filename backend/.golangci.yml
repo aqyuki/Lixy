@@ -47,6 +47,32 @@ linters:
               desc: use github.com/cockroachdb/errors instead
     gocognit:
       min-complexity: 20
+    wrapcheck:
+      # Echo のハンドラーが応答を書くメソッドの戻り値は、包まずにそのまま返す。
+      # このエラーは Echo のエラーハンドラーに渡るだけで、包んでも手がかりが増えないため。
+      # 既定の ignore-sigs を残すため、ignore-sigs ではなく extra-ignore-sigs に書く。
+      # シグネチャの部分文字列で一致させるので、他の型の同名メソッドを巻き込まないよう、型をパッケージのパスから書く。
+      extra-ignore-sigs:
+        - (*github.com/labstack/echo/v5.Context).Attachment(
+        - (*github.com/labstack/echo/v5.Context).Blob(
+        - (*github.com/labstack/echo/v5.Context).File(
+        - (*github.com/labstack/echo/v5.Context).FileFS(
+        - (*github.com/labstack/echo/v5.Context).HTML(
+        - (*github.com/labstack/echo/v5.Context).HTMLBlob(
+        - (*github.com/labstack/echo/v5.Context).Inline(
+        - (*github.com/labstack/echo/v5.Context).JSON(
+        - (*github.com/labstack/echo/v5.Context).JSONBlob(
+        - (*github.com/labstack/echo/v5.Context).JSONP(
+        - (*github.com/labstack/echo/v5.Context).JSONPBlob(
+        - (*github.com/labstack/echo/v5.Context).JSONPretty(
+        - (*github.com/labstack/echo/v5.Context).NoContent(
+        - (*github.com/labstack/echo/v5.Context).Redirect(
+        - (*github.com/labstack/echo/v5.Context).Render(
+        - (*github.com/labstack/echo/v5.Context).Stream(
+        - (*github.com/labstack/echo/v5.Context).String(
+        - (*github.com/labstack/echo/v5.Context).XML(
+        - (*github.com/labstack/echo/v5.Context).XMLBlob(
+        - (*github.com/labstack/echo/v5.Context).XMLPretty(
   exclusions:
     presets:
       - comments
