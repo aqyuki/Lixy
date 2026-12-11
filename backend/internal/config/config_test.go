@@ -1,6 +1,7 @@
 package config
 
 import (
+	"log/slog"
 	"testing"
 
 	"github.com/caarlos0/env/v11"
@@ -9,6 +10,7 @@ import (
 const (
 	envServerHost = envPrefix + "SERVER_HOST"
 	envServerPort = envPrefix + "SERVER_PORT"
+	envLogLevel   = envPrefix + "LOG_LEVEL"
 )
 
 func TestLoad(t *testing.T) {
@@ -23,7 +25,10 @@ func TestLoad(t *testing.T) {
 		{
 			name:    "環境変数が無いときは既定値を使う",
 			environ: map[string]string{},
-			want:    Config{Server: ServerConfig{Host: "", Port: 8080}},
+			want: Config{
+				Server: ServerConfig{Host: "", Port: 8080},
+				Log:    LogConfig{Level: slog.LevelInfo},
+			},
 		},
 		{
 			name: "環境変数の値を読み込む",
@@ -31,7 +36,10 @@ func TestLoad(t *testing.T) {
 				envServerHost: "127.0.0.1",
 				envServerPort: "3000",
 			},
-			want: Config{Server: ServerConfig{Host: "127.0.0.1", Port: 3000}},
+			want: Config{
+				Server: ServerConfig{Host: "127.0.0.1", Port: 3000},
+				Log:    LogConfig{Level: slog.LevelInfo},
+			},
 		},
 		{
 			name:    "ポート番号が数値でないときはエラーを返す",
@@ -51,7 +59,44 @@ func TestLoad(t *testing.T) {
 		{
 			name:    "接頭辞の無い環境変数は読まない",
 			environ: map[string]string{"SERVER_PORT": "3000"},
-			want:    Config{Server: ServerConfig{Host: "", Port: 8080}},
+			want: Config{
+				Server: ServerConfig{Host: "", Port: 8080},
+				Log:    LogConfig{Level: slog.LevelInfo},
+			},
+		},
+		{
+			name:    "ログレベルを小文字で指定できる",
+			environ: map[string]string{envLogLevel: "debug"},
+			want: Config{
+				Server: ServerConfig{Host: "", Port: 8080},
+				Log:    LogConfig{Level: slog.LevelDebug},
+			},
+		},
+		{
+			name:    "ログレベルを大文字で指定できる",
+			environ: map[string]string{envLogLevel: "WARN"},
+			want: Config{
+				Server: ServerConfig{Host: "", Port: 8080},
+				Log:    LogConfig{Level: slog.LevelWarn},
+			},
+		},
+		{
+			name:    "ログレベルにerrorを指定できる",
+			environ: map[string]string{envLogLevel: "error"},
+			want: Config{
+				Server: ServerConfig{Host: "", Port: 8080},
+				Log:    LogConfig{Level: slog.LevelError},
+			},
+		},
+		{
+			name:    "ログレベルにオフセットを付けたときはエラーを返す",
+			environ: map[string]string{envLogLevel: "INFO+2"},
+			wantErr: true,
+		},
+		{
+			name:    "未知のログレベルのときはエラーを返す",
+			environ: map[string]string{envLogLevel: "verbose"},
+			wantErr: true,
 		},
 	}
 

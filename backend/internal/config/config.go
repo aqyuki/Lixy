@@ -2,6 +2,7 @@
 package config
 
 import (
+	"log/slog"
 	"net"
 	"strconv"
 
@@ -15,6 +16,7 @@ const envPrefix = "LIXY_"
 // Config はアプリケーション全体の設定を表す。
 type Config struct {
 	Server ServerConfig `envPrefix:"SERVER_"`
+	Log    LogConfig    `envPrefix:"LOG_"`
 }
 
 // ServerConfig は HTTP サーバーの設定を表す。
@@ -28,6 +30,12 @@ type ServerConfig struct {
 // Addr は net.Listen などに渡せる "host:port" 形式のアドレスを返す。
 func (c ServerConfig) Addr() string {
 	return net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
+}
+
+// LogConfig はログ出力の設定を表す。
+type LogConfig struct {
+	// Level は出力するログの最低レベル。debug、info、warn、error のいずれかを大文字小文字を問わず指定する。
+	Level slog.Level `env:"LEVEL" envDefault:"info"`
 }
 
 // Load は環境変数から設定を読み込み、検証した結果を返す。
@@ -52,7 +60,11 @@ func load(opts env.Options) (*Config, error) {
 }
 
 func (c Config) validate() error {
-	return c.Server.validate()
+	if err := c.Server.validate(); err != nil {
+		return err
+	}
+
+	return c.Log.validate()
 }
 
 func (c ServerConfig) validate() error {
@@ -65,4 +77,18 @@ func (c ServerConfig) validate() error {
 	}
 
 	return nil
+}
+
+// validate は slog が定める 4 つのレベル以外を拒否する。
+// slog.Level.UnmarshalText は "INFO+2" のようなオフセット付きの値も受け付けるため、ここで弾く。
+func (c LogConfig) validate() error {
+	switch c.Level {
+	case slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError:
+		return nil
+	default:
+		return errors.Errorf(
+			"%sLOG_LEVEL は debug、info、warn、error のいずれかを指定してください: %s",
+			envPrefix, c.Level,
+		)
+	}
 }

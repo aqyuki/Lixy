@@ -2,10 +2,13 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
 	"os"
 
 	"github.com/aqyuki/Lixy/backend/internal/config"
+	"github.com/aqyuki/Lixy/backend/internal/logging"
 )
 
 func main() {
@@ -15,5 +18,8 @@ func main() {
 		os.Exit(1)
 	}
 
-	fmt.Printf("Hello, World! (listen: %s)\n", cfg.Server.Addr())
+	logging.Setup(cfg.Log.Level)
+
+	ctx := context.Background()
+	slog.InfoContext(ctx, "server started.", slog.String("addr", cfg.Server.Addr()))
 }
