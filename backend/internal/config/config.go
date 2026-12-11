@@ -4,6 +4,7 @@ package config
 import (
 	"log/slog"
 	"net"
+	"net/url"
 	"strconv"
 
 	"github.com/caarlos0/env/v11"
@@ -17,6 +18,7 @@ const envPrefix = "LIXY_"
 type Config struct {
 	Server ServerConfig `envPrefix:"SERVER_"`
 	Log    LogConfig    `envPrefix:"LOG_"`
+	OTel   OTelConfig   `envPrefix:"OTEL_"`
 }
 
 // ServerConfig は HTTP サーバーの設定を表す。
@@ -36,6 +38,13 @@ func (c ServerConfig) Addr() string {
 type LogConfig struct {
 	// Level は出力するログの最低レベル。debug、info、warn、error のいずれかを大文字小文字を問わず指定する。
 	Level slog.Level `env:"LEVEL" envDefault:"info"`
+}
+
+// OTelConfig は OpenTelemetry のデータの送り先の設定を表す。
+type OTelConfig struct {
+	// Endpoint は OTLP/HTTP で受け取るサーバーのベース URL。例えば http://localhost:4318 を指定する。
+	// nil の場合は何も送らない。
+	Endpoint *url.URL `env:"ENDPOINT"`
 }
 
 // Load は環境変数から設定を読み込み、検証した結果を返す。
@@ -64,7 +73,11 @@ func (c Config) validate() error {
 		return err
 	}
 
-	return c.Log.validate()
+	if err := c.Log.validate(); err != nil {
+		return err
+	}
+
+	return c.OTel.validate()
 }
 
 func (c ServerConfig) validate() error {
@@ -91,4 +104,21 @@ func (c LogConfig) validate() error {
 			envPrefix, c.Level,
 		)
 	}
+}
+
+// validate は、ホストを持つ http か https の URL だけを受け付ける。
+// url.Parse は "localhost:4318" のようなスキームの無い値も受け付けるため、ここで弾く。
+func (c OTelConfig) validate() error {
+	if c.Endpoint == nil {
+		return nil
+	}
+
+	if (c.Endpoint.Scheme != "http" && c.Endpoint.Scheme != "https") || c.Endpoint.Host == "" {
+		return errors.Errorf(
+			"%sOTEL_ENDPOINT は http か https の URL で指定してください: %s",
+			envPrefix, c.Endpoint,
+		)
+	}
+
+	return nil
 }
