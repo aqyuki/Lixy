@@ -47,7 +47,7 @@ Echoの既定の `middleware.RequestLogger()` は使わない。既定のもの�
 1. `RequestID` は、リクエストのIDを決めて `X-Request-Id` ヘッダーで返す。リクエストにIDがあれば、それをそのまま使う。最も外側に置き、内側のミドルウェア、ハンドラー、エラーハンドラーがどれも同じIDを読めるようにする。アクセスログと5xxのエラーのログは、このIDを `request_id` に出す。
 2. `RequestLoggerWithConfig` は、アクセスログを出す。設定は「アクセスログ」のとおり。
 3. `Recover` は、ハンドラーのパニックをエラーに変える。アクセスログより内側に置くため、パニックはエラーハンドラーで500のProblem Detailsになり、アクセスログとエラーのログにも残る。
-4. `Secure` は、`X-Content-Type-Options` などのセキュリティ用のヘッダーを付ける。設定は既定のまま使う。CSRFより外側に置き、CSRFで拒否した応答にもヘッダーを付ける。
+4. `Secure` は、`X-Content-Type-Options: nosniff` と `X-Frame-Options: SAMEORIGIN` を付ける。Echoの既定の設定が付ける `X-XSS-Protection: 1; mode=block` は外した。今のブラウザはこのヘッダーを無視し、使っていた古いブラウザではXSSフィルター自体が悪用されうるためである。CSRFより外側に置き、CSRFで拒否した応答にもヘッダーを付ける。
 5. `CSRFWithConfig` は、CSRFを防ぐ。
 
 ### CSRF

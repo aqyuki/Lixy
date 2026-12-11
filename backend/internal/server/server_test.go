@@ -115,7 +115,8 @@ func TestSecurityHeaders(t *testing.T) {
 	wantHeaders := map[string]string{
 		echo.HeaderXContentTypeOptions: "nosniff",
 		echo.HeaderXFrameOptions:       "SAMEORIGIN",
-		echo.HeaderXXSSProtection:      "1; mode=block",
+		// 空文字は、ヘッダーを付けないことを表す。
+		echo.HeaderXXSSProtection: "",
 	}
 
 	for _, tt := range tests {

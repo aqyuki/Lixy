@@ -40,7 +40,11 @@ func New() *echo.Echo {
 	// アクセスログより内側に置き、パニックをエラーとしてアクセスログとエラーハンドラーに渡す。
 	e.Use(middleware.Recover())
 	// CSRF より外側に置き、CSRF で拒否した応答にもヘッダーを付ける。
-	e.Use(middleware.Secure())
+	// X-XSS-Protection は付けない。今のブラウザはこのヘッダーを無視し、使っていた古いブラウザでは XSS フィルター自体が悪用されうる。
+	e.Use(middleware.SecureWithConfig(middleware.SecureConfig{
+		ContentTypeNosniff: "nosniff",
+		XFrameOptions:      "SAMEORIGIN",
+	}))
 	e.Use(middleware.CSRFWithConfig(middleware.CSRFConfig{
 		Skipper: skipCSRF,
 		// 既定では Path を付けず、ブラウザは最初に Cookie を受け取ったパスのディレクトリにだけ Cookie を送る。
