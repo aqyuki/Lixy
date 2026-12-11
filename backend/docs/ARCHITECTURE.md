@@ -26,3 +26,12 @@ DBなどの依存先の状態は確かめない。依存先を含めた判定（
 - 応答はEchoの標準のハンドラー `echo.ProblemDetailsHTTPErrorHandler(false)` に任せる。`false` にするのは、内部のエラーの文言を `detail` に出さないためである。
 - 標準のハンドラーはログを出さない。そのため5xxで応答するときだけ、エラーの詳細をslogに記録してから標準のハンドラーに渡す。ステータスを持たないエラーは500として扱う。
 - ハンドラーは `c.JSON` などの応答を書くメソッドの戻り値を、包まずにそのまま返す。このエラーはエラーハンドラーに渡るだけなので、包んでも手がかりが増えない。wrapcheckの指摘は `.golangci.yml` の `extra-ignore-sigs` で除外している。
+
+## アクセスログ
+
+1つのリクエストを処理するたびに、アクセスログをINFOで1件出す。Echoの `middleware.RequestLoggerWithConfig` を `internal/server` の `New` で設定する。属性は `method`、`path`、`status`、`latency`、`remote_ip`、`user_agent` で、エラーの内容は含めない。
+
+Echoの既定の `middleware.RequestLogger()` は使わない。既定のものとは次の2点が異なる。
+
+- 4xxと5xxもINFOで出す。4xxは要求の誤りで、サーバーの異常ではない。5xxは「エラーの応答の作り方」のとおりエラーの詳細を別にERRORで出すため、アクセスログもERRORにすると同じ失敗が2回ERRORで出る。
+- クエリを除いたパスだけを出す。OIDCのコールバックではクエリに認可コードが入るため、クエリを出すとログに秘密が残る。
