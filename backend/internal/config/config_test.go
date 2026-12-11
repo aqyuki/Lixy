@@ -2,15 +2,18 @@ package config
 
 import (
 	"log/slog"
+	"net/url"
+	"reflect"
 	"testing"
 
 	"github.com/caarlos0/env/v11"
 )
 
 const (
-	envServerHost = envPrefix + "SERVER_HOST"
-	envServerPort = envPrefix + "SERVER_PORT"
-	envLogLevel   = envPrefix + "LOG_LEVEL"
+	envServerHost   = envPrefix + "SERVER_HOST"
+	envServerPort   = envPrefix + "SERVER_PORT"
+	envLogLevel     = envPrefix + "LOG_LEVEL"
+	envOTelEndpoint = envPrefix + "OTEL_ENDPOINT"
 )
 
 func TestLoad(t *testing.T) {
@@ -98,6 +101,57 @@ func TestLoad(t *testing.T) {
 			environ: map[string]string{envLogLevel: "verbose"},
 			wantErr: true,
 		},
+		{
+			name:    "OTLPの送り先にhttpのURLを指定できる",
+			environ: map[string]string{envOTelEndpoint: "http://localhost:4318"},
+			want: Config{
+				Server: ServerConfig{Host: "", Port: 8080},
+				Log:    LogConfig{Level: slog.LevelInfo},
+				OTel: OTelConfig{
+					Endpoint: &url.URL{Scheme: "http", Host: "localhost:4318"},
+				},
+			},
+		},
+		{
+			name:    "OTLPの送り先にパスを含むhttpsのURLを指定できる",
+			environ: map[string]string{envOTelEndpoint: "https://otel.example.com/otlp"},
+			want: Config{
+				Server: ServerConfig{Host: "", Port: 8080},
+				Log:    LogConfig{Level: slog.LevelInfo},
+				OTel: OTelConfig{
+					Endpoint: &url.URL{Scheme: "https", Host: "otel.example.com", Path: "/otlp"},
+				},
+			},
+		},
+		{
+			name:    "OTLPの送り先が空のときは送らない",
+			environ: map[string]string{envOTelEndpoint: ""},
+			want: Config{
+				Server: ServerConfig{Host: "", Port: 8080},
+				Log:    LogConfig{Level: slog.LevelInfo},
+				OTel:   OTelConfig{Endpoint: nil},
+			},
+		},
+		{
+			name:    "OTLPの送り先にスキームが無いときはエラーを返す",
+			environ: map[string]string{envOTelEndpoint: "localhost:4318"},
+			wantErr: true,
+		},
+		{
+			name:    "OTLPの送り先のスキームがhttpでもhttpsでもないときはエラーを返す",
+			environ: map[string]string{envOTelEndpoint: "grpc://localhost:4317"},
+			wantErr: true,
+		},
+		{
+			name:    "OTLPの送り先にホストが無いときはエラーを返す",
+			environ: map[string]string{envOTelEndpoint: "http:///v1"},
+			wantErr: true,
+		},
+		{
+			name:    "OTLPの送り先がURLとして読めないときはエラーを返す",
+			environ: map[string]string{envOTelEndpoint: "http://[::1"},
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -117,7 +171,7 @@ func TestLoad(t *testing.T) {
 				t.Fatalf("予期しないエラー: %v", err)
 			}
 
-			if *got != tt.want {
+			if !reflect.DeepEqual(*got, tt.want) {
 				t.Errorf("got = %+v, want = %+v", *got, tt.want)
 			}
 		})

@@ -11,8 +11,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aqyuki/Lixy/backend/internal/logging"
 	"github.com/cockroachdb/errors"
 	"github.com/labstack/echo/v5"
+	"go.opentelemetry.io/otel/trace"
 )
 
 func TestHealthz(t *testing.T) {
@@ -333,7 +335,19 @@ func TestAccessLog(t *testing.T) {
 	const (
 		accessLogMessage = "リクエストを処理しました"
 		userAgent        = "lixy-test"
+		traceID          = "0102030405060708090a0b0c0d0e0f10"
 	)
+
+	// リクエストの context に入れる、呼び出し元のスパン。
+	// OpenTelemetry のミドルウェアは、これを親にしてリクエストのスパンを作る。
+	parent := trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID: trace.TraceID{
+			0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+			0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10,
+		},
+		SpanID:     trace.SpanID{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08},
+		TraceFlags: trace.FlagsSampled,
+	})
 
 	tests := []struct {
 		name       string
@@ -369,14 +383,14 @@ func TestAccessLog(t *testing.T) {
 			var buf bytes.Buffer
 
 			e := New()
-			e.Logger = slog.New(slog.NewJSONHandler(&buf, nil))
+			e.Logger = slog.New(logging.NewJSONHandler(&buf, slog.LevelInfo))
 			e.GET("/_/fail", func(*echo.Context) error {
 				return errors.New("database connection refused")
 			})
 
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequestWithContext(
-				t.Context(),
+				trace.ContextWithSpanContext(t.Context(), parent),
 				http.MethodGet,
 				tt.path+tt.query,
 				nil,
@@ -403,6 +417,8 @@ func TestAccessLog(t *testing.T) {
 				"user_agent":  userAgent,
 				// エラーのログと突き合わせられるよう、応答で返した ID と同じ値を出す。
 				"request_id": rec.Header().Get(echo.HeaderXRequestID),
+				// トレースと突き合わせられるよう、リクエストのスパンのトレースの ID を出す。
+				"trace_id": traceID,
 			}
 
 			for key, wantValue := range want {
@@ -411,8 +427,12 @@ func TestAccessLog(t *testing.T) {
 				}
 			}
 
-			if _, ok := got["latency"].(float64); !ok {
-				t.Errorf("latency が数値ではない: %v", got["latency"])
+			if _, ok := got["latency_ms"].(float64); !ok {
+				t.Errorf("latency_ms が数値ではない: %v", got["latency_ms"])
+			}
+
+			if spanID, _ := got["span_id"].(string); spanID == "" {
+				t.Errorf("span_id が空でない文字列ではない: %v", got["span_id"])
 			}
 		})
 	}

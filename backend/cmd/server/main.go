@@ -14,12 +14,17 @@ import (
 	"github.com/aqyuki/Lixy/backend/internal/config"
 	"github.com/aqyuki/Lixy/backend/internal/logging"
 	"github.com/aqyuki/Lixy/backend/internal/server"
+	"github.com/aqyuki/Lixy/backend/internal/telemetry"
 	"github.com/cockroachdb/errors"
 	"github.com/labstack/echo/v5"
 )
 
-// gracefulTimeout は停止のシグナルを受けてから、処理中のリクエストが終わるのを待つ時間。
-const gracefulTimeout = 10 * time.Second
+const (
+	// gracefulTimeout は停止のシグナルを受けてから、処理中のリクエストが終わるのを待つ時間。
+	gracefulTimeout = 10 * time.Second
+	// telemetryShutdownTimeout は終了する前に、送り切れていない OpenTelemetry のデータを送るのを待つ時間。
+	telemetryShutdownTimeout = 5 * time.Second
+)
 
 func main() {
 	cfg, err := config.Load()
@@ -28,10 +33,23 @@ func main() {
 		os.Exit(1)
 	}
 
+	shutdownTelemetry, err := telemetry.Setup(context.Background(), cfg.OTel)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		os.Exit(1)
+	}
+
 	logging.Setup(cfg.Log.Level)
 
-	if err := run(cfg); err != nil {
-		slog.Error("サーバーが異常終了しました", slog.Any("error", err))
+	runErr := run(cfg)
+	if runErr != nil {
+		slog.Error("サーバーが異常終了しました", slog.Any("error", runErr))
+	}
+
+	// 異常終了のログも送れるよう、ログを出し終えてから止める。
+	stopTelemetry(shutdownTelemetry)
+
+	if runErr != nil {
 		os.Exit(1)
 	}
 }
@@ -59,4 +77,14 @@ func run(cfg *config.Config) error {
 	slog.InfoContext(ctx, "サーバーを停止しました")
 
 	return nil
+}
+
+// stopTelemetry は送り切れていない OpenTelemetry のデータを送ってから、送信を止める。
+func stopTelemetry(shutdown func(context.Context) error) {
+	ctx, cancel := context.WithTimeout(context.Background(), telemetryShutdownTimeout)
+	defer cancel()
+
+	if err := shutdown(ctx); err != nil {
+		slog.ErrorContext(ctx, "OpenTelemetry のデータを送り切れませんでした", slog.Any("error", err))
+	}
 }
