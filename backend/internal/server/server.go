@@ -15,7 +15,6 @@ import (
 // New はルート、エラーハンドラー、ミドルウェアを設定した Echo を返す。
 // Echo 自身のログも slog の既定のロガーに出すため、logging.Setup のあとに呼ぶ。
 // スパンとメトリクスは OpenTelemetry の既定の TracerProvider と MeterProvider で記録する。
-// ミドルウェアの順と設定の理由は backend/docs/ARCHITECTURE.md の「ミドルウェア」に書く。
 func New() *echo.Echo {
 	e := echo.NewWithConfig(echo.Config{
 		Logger:           slog.Default(),
@@ -72,7 +71,6 @@ func handleHealthz(c *echo.Context) error {
 }
 
 // logRequest は 1 つのリクエストのアクセスログを INFO で 1 件出す。
-// 出す属性とその理由は backend/docs/ARCHITECTURE.md の「アクセスログ」に書く。
 func logRequest(c *echo.Context, v middleware.RequestLoggerValues) error {
 	c.Logger().LogAttrs(c.Request().Context(), slog.LevelInfo, "リクエストを処理しました",
 		slog.String("method", v.Method),
