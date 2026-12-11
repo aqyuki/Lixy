@@ -38,6 +38,231 @@ func TestHealthz(t *testing.T) {
 	}
 }
 
+func TestTrailingSlashIsIgnored(t *testing.T) {
+	t.Parallel()
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/_/healthz/", nil)
+	New().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+}
+
+func TestRequestID(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		requestID string
+	}{
+		{
+			name:      "リクエストにIDがなければ生成して返す",
+			requestID: "",
+		},
+		{
+			name:      "リクエストのIDをそのまま返す",
+			requestID: "client-request-id",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rec := httptest.NewRecorder()
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/_/healthz", nil)
+			if tt.requestID != "" {
+				req.Header.Set(echo.HeaderXRequestID, tt.requestID)
+			}
+
+			New().ServeHTTP(rec, req)
+
+			got := rec.Header().Get(echo.HeaderXRequestID)
+			if got == "" {
+				t.Fatalf("%s が空", echo.HeaderXRequestID)
+			}
+
+			if tt.requestID != "" && got != tt.requestID {
+				t.Errorf("%s = %q, want %q", echo.HeaderXRequestID, got, tt.requestID)
+			}
+		})
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		secFetchSite string
+		wantStatus   int
+	}{
+		{
+			name:         "ハンドラーの応答に付ける",
+			secFetchSite: "same-origin",
+			wantStatus:   http.StatusNoContent,
+		},
+		{
+			name:         "CSRFで拒否した応答にも付ける",
+			secFetchSite: "cross-site",
+			wantStatus:   http.StatusForbidden,
+		},
+	}
+
+	wantHeaders := map[string]string{
+		echo.HeaderXContentTypeOptions: "nosniff",
+		echo.HeaderXFrameOptions:       "SAMEORIGIN",
+		// 空文字は、ヘッダーを付けないことを表す。
+		echo.HeaderXXSSProtection: "",
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := New()
+			e.POST("/_/update", func(c *echo.Context) error {
+				return c.NoContent(http.StatusNoContent)
+			})
+
+			rec := httptest.NewRecorder()
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/_/update", nil)
+			req.Header.Set(echo.HeaderSecFetchSite, tt.secFetchSite)
+
+			e.ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+
+			for key, want := range wantHeaders {
+				if got := rec.Header().Get(key); got != want {
+					t.Errorf("%s = %q, want %q", key, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestPanicHidesDetail(t *testing.T) {
+	t.Parallel()
+
+	const panicMessage = "unexpected nil pointer"
+
+	e := New()
+	e.GET("/_/panic", func(*echo.Context) error {
+		panic(panicMessage)
+	})
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/_/panic", nil)
+	e.ServeHTTP(rec, req)
+
+	assertProblemDetails(t, rec, http.StatusInternalServerError)
+
+	if strings.Contains(rec.Body.String(), panicMessage) {
+		t.Errorf("本文にパニックの値が含まれる: %q", rec.Body.String())
+	}
+}
+
+func TestCSRF(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		secFetchSite string
+		wantStatus   int
+	}{
+		{
+			name:         "別サイトからのPOSTは403を返す",
+			secFetchSite: "cross-site",
+			wantStatus:   http.StatusForbidden,
+		},
+		{
+			name:         "同じオリジンからのPOSTはハンドラーに届く",
+			secFetchSite: "same-origin",
+			wantStatus:   http.StatusNoContent,
+		},
+		{
+			name:         "Sec-Fetch-SiteもトークンもないPOSTは400を返す",
+			secFetchSite: "",
+			wantStatus:   http.StatusBadRequest,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := New()
+			e.POST("/_/update", func(c *echo.Context) error {
+				return c.NoContent(http.StatusNoContent)
+			})
+
+			rec := httptest.NewRecorder()
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/_/update", nil)
+			if tt.secFetchSite != "" {
+				req.Header.Set(echo.HeaderSecFetchSite, tt.secFetchSite)
+			}
+
+			e.ServeHTTP(rec, req)
+
+			if tt.wantStatus < http.StatusBadRequest {
+				if rec.Code != tt.wantStatus {
+					t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
+				}
+
+				return
+			}
+
+			assertProblemDetails(t, rec, tt.wantStatus)
+		})
+	}
+}
+
+func TestCSRFCookie(t *testing.T) {
+	t.Parallel()
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/_/healthz", nil)
+	New().ServeHTTP(rec, req)
+
+	var cookie *http.Cookie
+
+	cookies := rec.Result().Cookies()
+	for _, c := range cookies {
+		if c.Name == "_csrf" {
+			cookie = c
+		}
+	}
+
+	if cookie == nil {
+		t.Fatalf("_csrf の Cookie がない: %v", cookies)
+	}
+
+	if cookie.Path != "/" {
+		t.Errorf("Path = %q, want /", cookie.Path)
+	}
+
+	if !cookie.Secure {
+		t.Error("Secure が付いていない")
+	}
+
+	if cookie.SameSite != http.SameSiteStrictMode {
+		t.Errorf("SameSite = %v, want %v", cookie.SameSite, http.SameSiteStrictMode)
+	}
+
+	// SPA がトークンを読んで X-CSRF-Token ヘッダーに入れるため、HttpOnly は付けない。
+	if cookie.HttpOnly {
+		t.Error("HttpOnly が付いている")
+	}
+}
+
 func TestErrorResponse(t *testing.T) {
 	t.Parallel()
 
@@ -176,6 +401,8 @@ func TestAccessLog(t *testing.T) {
 				"status":      float64(tt.wantStatus),
 				"remote_ip":   "192.0.2.1",
 				"user_agent":  userAgent,
+				// エラーのログと突き合わせられるよう、応答で返した ID と同じ値を出す。
+				"request_id": rec.Header().Get(echo.HeaderXRequestID),
 			}
 
 			for key, wantValue := range want {

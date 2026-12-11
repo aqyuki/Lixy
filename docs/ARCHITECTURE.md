@@ -79,3 +79,9 @@ SPAモードではサーバーでの描画（SSR）や、サーバーで動く `
 - ログアウトではLixyのセッションだけを消し、IdPのセッションは終了させない。
 
 エンドポイントの詳細は `api/auth.tsp` と `api/session.tsp` を参照すること。
+
+### CSRF
+
+backendは、状態を変えるリクエストをまず `Sec-Fetch-Site` ヘッダーで検査し、このヘッダーがなければトークンで検査する。トークンの検査は残す。`Sec-Fetch-Site` を送らない古いブラウザ（Safari 16.3以前など）からの操作を拒否しないためである。
+
+そのためSPAは、GET以外のリクエストを送るときに `_csrf` Cookieの値を読み、`X-CSRF-Token` ヘッダーに入れて送る。backendでの設定は [`backend/docs/ARCHITECTURE.md`](../backend/docs/ARCHITECTURE.md) の「CSRF」に書く。
