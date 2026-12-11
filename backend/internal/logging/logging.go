@@ -20,8 +20,17 @@ const scopeName = "github.com/aqyuki/Lixy/backend"
 
 // Setup は level 以上のログを、JSON で標準出力に書き、OpenTelemetry の既定の LoggerProvider にも送るロガーを、slog の既定のロガーに設定する。
 // LoggerProvider を設定する telemetry.Setup のあとに呼ぶ。
+//
+// OpenTelemetry の SDK のエラーは、標準出力にだけ ERROR で出す。
+// SDK の既定では log パッケージを通して slog の既定のロガーに INFO で出るため、送れなかったというエラーを OpenTelemetry に送ろうとして、また送れずにエラーが増え続ける。
 func Setup(level slog.Level) {
 	slog.SetDefault(slog.New(newHandler(os.Stdout, otel.GetLoggerProvider(), level)))
+
+	sdkErrorLogger := slog.New(NewJSONHandler(os.Stdout, level))
+
+	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
+		sdkErrorLogger.Error("OpenTelemetry の SDK でエラーが起きました", slog.Any("error", err))
+	}))
 }
 
 // NewJSONHandler は level 以上のログを JSON で w に書くハンドラーを返す。
