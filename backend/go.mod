@@ -5,6 +5,7 @@ go 1.27.5
 require (
 	github.com/caarlos0/env/v11 v11.4.2
 	github.com/cockroachdb/errors v1.14.0
+	github.com/labstack/echo/v5 v5.4.7
 )
 
 require (
@@ -17,5 +18,5 @@ require (
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/rogpeppe/go-internal v1.9.0 // indirect
 	golang.org/x/sys v0.39.0 // indirect
-	golang.org/x/text v0.32.0 // indirect
+	golang.org/x/text v0.40.0 // indirect
 )
