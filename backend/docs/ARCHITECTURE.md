@@ -52,7 +52,7 @@ DBなどの依存先の状態は確かめない。依存先を含めた判定（
 
 ## アクセスログ
 
-1つのリクエストを処理するたびに、アクセスログをINFOで1件出す。Echoの `middleware.RequestLoggerWithConfig` を `internal/server` の `New` で設定する。属性は `method`、`path`、`status`、`latency`、`remote_ip`、`user_agent` と、「ログ」のとおり足す `trace_id`、`span_id`、`request_id` で、エラーの内容は含めない。
+1つのリクエストを処理するたびに、アクセスログをINFOで1件出す。Echoの `middleware.RequestLoggerWithConfig` を `internal/server` の `New` で設定する。属性は `method`、`path`、`status`、`latency_ms`、`remote_ip`、`user_agent` と、「ログ」のとおり足す `trace_id`、`span_id`、`request_id` で、エラーの内容は含めない。`latency_ms` は処理時間をミリ秒の数値（小数を含む）で出す。単位をキーに入れて読み違えを防ぎ、文字列にせず数値として集計できるようにした。
 
 Echoの既定の `middleware.RequestLogger()` は使わない。既定のものとは次の2点が異なる。
 

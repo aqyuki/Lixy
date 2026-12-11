@@ -4,6 +4,7 @@ package server
 import (
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/aqyuki/Lixy/backend/internal/logging"
 	echootel "github.com/labstack/echo-otel/v5"
@@ -86,12 +87,13 @@ func handleHealthz(c *echo.Context) error {
 // 4xx や 5xx でも INFO にし、エラーの内容は含めない。5xx のエラーの詳細は handleError が出す。
 // クエリには認可コードなどの秘密が入りうるため、クエリを除いたパスだけを出す。
 // request_id、trace_id、span_id は、ロガーのハンドラーがリクエストの context から足す。
+// 処理時間は単位をキーに含めた latency_ms に、ミリ秒の数値で出す。文字列にしないのは、ログの基盤で数値として集計できるようにするため。
 func logRequest(c *echo.Context, v middleware.RequestLoggerValues) error {
 	c.Logger().LogAttrs(c.Request().Context(), slog.LevelInfo, "リクエストを処理しました",
 		slog.String("method", v.Method),
 		slog.String("path", v.URIPath),
 		slog.Int("status", v.Status),
-		slog.Duration("latency", v.Latency),
+		slog.Float64("latency_ms", float64(v.Latency)/float64(time.Millisecond)),
 		slog.String("remote_ip", v.RemoteIP),
 		slog.String("user_agent", v.UserAgent),
 	)

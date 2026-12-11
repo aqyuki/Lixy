@@ -427,8 +427,8 @@ func TestAccessLog(t *testing.T) {
 				}
 			}
 
-			if _, ok := got["latency"].(float64); !ok {
-				t.Errorf("latency が数値ではない: %v", got["latency"])
+			if _, ok := got["latency_ms"].(float64); !ok {
+				t.Errorf("latency_ms が数値ではない: %v", got["latency_ms"])
 			}
 
 			if spanID, _ := got["span_id"].(string); spanID == "" {
