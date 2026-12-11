@@ -5,7 +5,11 @@ import (
 	"mime"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/cockroachdb/errors"
+	"github.com/labstack/echo/v5"
 )
 
 func TestHealthz(t *testing.T) {
@@ -19,7 +23,7 @@ func TestHealthz(t *testing.T) {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 	}
 
-	assertJSONContentType(t, rec)
+	assertMediaType(t, rec, "application/json")
 
 	var got map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
@@ -39,21 +43,21 @@ func TestErrorResponse(t *testing.T) {
 		method     string
 		target     string
 		wantStatus int
-		wantCode   string
+		wantAllow  string
 	}{
 		{
 			name:       "定義したパスを定義していないメソッドで呼ぶと405を返す",
 			method:     http.MethodPost,
 			target:     "/_/healthz",
 			wantStatus: http.StatusMethodNotAllowed,
-			wantCode:   "method_not_allowed",
+			wantAllow:  "OPTIONS, GET",
 		},
 		{
 			name:       "定義していないパスを呼ぶと404を返す",
 			method:     http.MethodGet,
 			target:     "/_/missing",
 			wantStatus: http.StatusNotFound,
-			wantCode:   "not_found",
+			wantAllow:  "",
 		},
 	}
 
@@ -65,34 +69,66 @@ func TestErrorResponse(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.target, nil)
 			New().ServeHTTP(rec, req)
 
-			if rec.Code != tt.wantStatus {
-				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
-			}
+			assertProblemDetails(t, rec, tt.wantStatus)
 
-			assertJSONContentType(t, rec)
-
-			// ApiError の code と message 以外のフィールドが混ざっていないことも確かめるため、map で読む。
-			var got map[string]any
-			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-				t.Fatalf("本文を JSON として読めない: %v: %q", err, rec.Body.String())
-			}
-
-			if len(got) != 2 {
-				t.Errorf("本文のフィールドが code と message の2つではない: %v", got)
-			}
-
-			if got["code"] != tt.wantCode {
-				t.Errorf("code = %v, want %q", got["code"], tt.wantCode)
-			}
-
-			if msg, ok := got["message"].(string); !ok || msg == "" {
-				t.Errorf("message が空でない文字列ではない: %v", got["message"])
+			if got := rec.Header().Get("Allow"); got != tt.wantAllow {
+				t.Errorf("Allow = %q, want %q", got, tt.wantAllow)
 			}
 		})
 	}
 }
 
-func assertJSONContentType(t *testing.T, rec *httptest.ResponseRecorder) {
+func TestInternalServerErrorHidesDetail(t *testing.T) {
+	t.Parallel()
+
+	const internalMessage = "database connection refused"
+
+	e := New()
+	e.GET("/_/fail", func(*echo.Context) error {
+		return errors.New(internalMessage)
+	})
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/_/fail", nil)
+	e.ServeHTTP(rec, req)
+
+	assertProblemDetails(t, rec, http.StatusInternalServerError)
+
+	if strings.Contains(rec.Body.String(), internalMessage) {
+		t.Errorf("本文に内部のエラーの文言が含まれる: %q", rec.Body.String())
+	}
+}
+
+// assertProblemDetails は応答が wantStatus の RFC 9457 の Problem Details であることを確かめる。
+// title の文言は Echo が決めるため、空でない文字列であることだけを確かめる。
+func assertProblemDetails(t *testing.T, rec *httptest.ResponseRecorder, wantStatus int) {
+	t.Helper()
+
+	if rec.Code != wantStatus {
+		t.Fatalf("status = %d, want %d", rec.Code, wantStatus)
+	}
+
+	assertMediaType(t, rec, "application/problem+json")
+
+	var got map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("本文を JSON として読めない: %v: %q", err, rec.Body.String())
+	}
+
+	if got["type"] != "about:blank" {
+		t.Errorf("type = %v, want about:blank", got["type"])
+	}
+
+	if got["status"] != float64(wantStatus) {
+		t.Errorf("status = %v, want %d", got["status"], wantStatus)
+	}
+
+	if title, ok := got["title"].(string); !ok || title == "" {
+		t.Errorf("title が空でない文字列ではない: %v", got["title"])
+	}
+}
+
+func assertMediaType(t *testing.T, rec *httptest.ResponseRecorder, want string) {
 	t.Helper()
 
 	mediaType, _, err := mime.ParseMediaType(rec.Header().Get("Content-Type"))
@@ -100,7 +136,7 @@ func assertJSONContentType(t *testing.T, rec *httptest.ResponseRecorder) {
 		t.Fatalf("Content-Type を読めない: %v", err)
 	}
 
-	if mediaType != "application/json" {
-		t.Errorf("Content-Type = %q, want application/json", mediaType)
+	if mediaType != want {
+		t.Errorf("Content-Type = %q, want %s", mediaType, want)
 	}
 }

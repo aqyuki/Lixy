@@ -32,43 +32,20 @@ func handleHealthz(c *echo.Context) error {
 	return c.JSON(http.StatusOK, healthStatus{Status: "ok"})
 }
 
-// apiError はエラーの応答の本文。api/common.tsp の ApiError に対応する。
-type apiError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
-
-// errorCodes は応答のステータスコードと ApiError の code の対応。
-// ここに無いステータスは 500 の internal_error として応答する。
-var errorCodes = map[int]string{
-	http.StatusNotFound:            "not_found",
-	http.StatusMethodNotAllowed:    "method_not_allowed",
-	http.StatusInternalServerError: "internal_error",
-}
-
-// handleError はハンドラーやルーターが返したエラーを ApiError の形で応答する。
-// err が echo.HTTPStatusCoder を実装していれば、そのステータスを使う。
-// 500 で応答するときは、エラーの詳細を応答に含めずログに残す。
+// handleError はハンドラーやルーターが返したエラーを、RFC 9457 の Problem Details（application/problem+json）で応答する。
+// 本文は api/common.tsp の ProblemDetails に対応し、内部のエラーの文言は含めない。
+// 応答は Echo の標準のハンドラーに任せる。標準のハンドラーはログを出さないため、5xx で応答するときだけエラーの詳細をログに残す。
 func handleError(c *echo.Context, err error) {
+	// 標準のハンドラーは、送信を始めた応答には何も書かない。ログもそれに合わせて残さない。
 	if resp, _ := echo.UnwrapResponse(c.Response()); resp != nil && resp.Committed {
 		return
 	}
 
-	status := echo.StatusCode(err)
-
-	code, ok := errorCodes[status]
-	if !ok {
-		status = http.StatusInternalServerError
-		code = errorCodes[status]
+	// ステータスを持たないエラーは、標準のハンドラーが 500 で応答する。
+	if status := echo.StatusCode(err); status == 0 || status >= http.StatusInternalServerError {
+		slog.ErrorContext(c.Request().Context(), "リクエストを処理できませんでした", slog.Any("error", err))
 	}
 
-	ctx := c.Request().Context()
-	if status == http.StatusInternalServerError {
-		slog.ErrorContext(ctx, "リクエストを処理できませんでした", slog.Any("error", err))
-	}
-
-	body := apiError{Code: code, Message: http.StatusText(status)}
-	if writeErr := c.JSON(status, body); writeErr != nil {
-		slog.ErrorContext(ctx, "エラーの応答を書き込めませんでした", slog.Any("error", writeErr))
-	}
+	// false を渡し、内部のエラーの文言を応答の detail に含めない。
+	echo.ProblemDetailsHTTPErrorHandler(false)(c, err)
 }
