@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/cockroachdb/errors"
 	"github.com/labstack/echo/v5"
 )
 
@@ -30,9 +29,7 @@ type healthStatus struct {
 
 // handleHealthz はサーバーが応答できることを返す。DB などの依存先は確かめない。
 func handleHealthz(c *echo.Context) error {
-	err := c.JSON(http.StatusOK, healthStatus{Status: "ok"})
-
-	return errors.Wrap(err, "ヘルスチェックの応答を書き込めませんでした")
+	return c.JSON(http.StatusOK, healthStatus{Status: "ok"})
 }
 
 // apiError はエラーの応答の本文。api/common.tsp の ApiError に対応する。
