@@ -45,9 +45,9 @@ paths:
         '401':
           description: ログインしていない、またはセッションの有効期限が切れている。
           content:
-            application/json:
+            application/problem+json:
               schema:
-                $ref: '#/components/schemas/ApiError'
+                $ref: '#/components/schemas/ProblemDetails'
       tags:
         - Session
       security:
@@ -213,19 +213,6 @@ paths:
         - Auth
 components:
   schemas:
-    ApiError:
-      type: object
-      required:
-        - code
-        - message
-      properties:
-        code:
-          type: string
-          description: エラーの種類を表す機械向けのコード。
-        message:
-          type: string
-          description: 人間向けの説明。表示には使わず、デバッグに使う。
-      description: APIがエラーを返すときの本文。
     HealthStatus:
       type: object
       required:
@@ -245,6 +232,35 @@ components:
         - invalid_request
         - idp_error
       description: ログインに失敗したときに、`/login` へのリダイレクトで `error` クエリに付けるコード。
+    ProblemDetails:
+      type: object
+      required:
+        - type
+        - title
+        - status
+      properties:
+        type:
+          type: string
+          format: uri
+          description: エラーの種類を表すURI。今は常に `about:blank`。
+          default: about:blank
+        title:
+          type: string
+          description: エラーの種類の短い説明。人間向けで、画面には表示せずデバッグに使う。
+        status:
+          type: integer
+          format: int32
+          description: 応答のHTTPステータスコードと同じ値。
+        detail:
+          type: string
+          description: 今回のエラーに固有の、人間向けの説明。
+        instance:
+          type: string
+          description: 今回のエラーを識別するURI。
+      description: |-
+        APIがエラーを返すときの本文。RFC 9457 の Problem Details に従う。
+
+        今は `type` を常に `about:blank` にする。そのため、`title` はステータスコードの説明文（`Not Found` など）になる。
     Session:
       type: object
       required:
