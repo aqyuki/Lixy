@@ -26,7 +26,7 @@ func TestSetupIgnoresOTelEnv(t *testing.T) {
 	// SDK がこの値を読むと、スパンを記録しなくなる。
 	t.Setenv("OTEL_TRACES_SAMPLER", "always_off")
 
-	shutdown, err := Setup(t.Context(), config.OTelConfig{Endpoint: nil})
+	shutdown, err := Setup(t.Context(), config.OTelConfig{})
 	if err != nil {
 		t.Fatalf("予期しないエラー: %v", err)
 	}

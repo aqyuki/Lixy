@@ -29,7 +29,7 @@ func TestLoad(t *testing.T) {
 			name:    "環境変数が無いときは既定値を使う",
 			environ: map[string]string{},
 			want: Config{
-				Server: ServerConfig{Host: "", Port: 8080},
+				Server: ServerConfig{Port: 8080},
 				Log:    LogConfig{Level: slog.LevelInfo},
 			},
 		},
@@ -63,7 +63,7 @@ func TestLoad(t *testing.T) {
 			name:    "接頭辞の無い環境変数は読まない",
 			environ: map[string]string{"SERVER_PORT": "3000"},
 			want: Config{
-				Server: ServerConfig{Host: "", Port: 8080},
+				Server: ServerConfig{Port: 8080},
 				Log:    LogConfig{Level: slog.LevelInfo},
 			},
 		},
@@ -71,7 +71,7 @@ func TestLoad(t *testing.T) {
 			name:    "ログレベルを小文字で指定できる",
 			environ: map[string]string{envLogLevel: "debug"},
 			want: Config{
-				Server: ServerConfig{Host: "", Port: 8080},
+				Server: ServerConfig{Port: 8080},
 				Log:    LogConfig{Level: slog.LevelDebug},
 			},
 		},
@@ -79,7 +79,7 @@ func TestLoad(t *testing.T) {
 			name:    "ログレベルを大文字で指定できる",
 			environ: map[string]string{envLogLevel: "WARN"},
 			want: Config{
-				Server: ServerConfig{Host: "", Port: 8080},
+				Server: ServerConfig{Port: 8080},
 				Log:    LogConfig{Level: slog.LevelWarn},
 			},
 		},
@@ -87,7 +87,7 @@ func TestLoad(t *testing.T) {
 			name:    "ログレベルにerrorを指定できる",
 			environ: map[string]string{envLogLevel: "error"},
 			want: Config{
-				Server: ServerConfig{Host: "", Port: 8080},
+				Server: ServerConfig{Port: 8080},
 				Log:    LogConfig{Level: slog.LevelError},
 			},
 		},
@@ -105,7 +105,7 @@ func TestLoad(t *testing.T) {
 			name:    "OTLPの送り先にhttpのURLを指定できる",
 			environ: map[string]string{envOTelEndpoint: "http://localhost:4318"},
 			want: Config{
-				Server: ServerConfig{Host: "", Port: 8080},
+				Server: ServerConfig{Port: 8080},
 				Log:    LogConfig{Level: slog.LevelInfo},
 				OTel: OTelConfig{
 					Endpoint: &url.URL{Scheme: "http", Host: "localhost:4318"},
@@ -116,7 +116,7 @@ func TestLoad(t *testing.T) {
 			name:    "OTLPの送り先にパスを含むhttpsのURLを指定できる",
 			environ: map[string]string{envOTelEndpoint: "https://otel.example.com/otlp"},
 			want: Config{
-				Server: ServerConfig{Host: "", Port: 8080},
+				Server: ServerConfig{Port: 8080},
 				Log:    LogConfig{Level: slog.LevelInfo},
 				OTel: OTelConfig{
 					Endpoint: &url.URL{Scheme: "https", Host: "otel.example.com", Path: "/otlp"},
@@ -127,9 +127,8 @@ func TestLoad(t *testing.T) {
 			name:    "OTLPの送り先が空のときは送らない",
 			environ: map[string]string{envOTelEndpoint: ""},
 			want: Config{
-				Server: ServerConfig{Host: "", Port: 8080},
+				Server: ServerConfig{Port: 8080},
 				Log:    LogConfig{Level: slog.LevelInfo},
-				OTel:   OTelConfig{Endpoint: nil},
 			},
 		},
 		{
@@ -186,7 +185,7 @@ func TestServerConfig_Addr(t *testing.T) {
 		cfg  ServerConfig
 		want string
 	}{
-		{name: "ホストが空", cfg: ServerConfig{Host: "", Port: 8080}, want: ":8080"},
+		{name: "ホストが空", cfg: ServerConfig{Port: 8080}, want: ":8080"},
 		{name: "IPv4", cfg: ServerConfig{Host: "192.0.2.1", Port: 3000}, want: "192.0.2.1:3000"},
 		{name: "IPv6", cfg: ServerConfig{Host: "::1", Port: 3000}, want: "[::1]:3000"},
 	}

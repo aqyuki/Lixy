@@ -1,17 +1,18 @@
 package server
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"log/slog"
 	"mime"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/aqyuki/Lixy/backend/internal/logging"
+	"github.com/aqyuki/Lixy/backend/internal/logtest"
 	"github.com/cockroachdb/errors"
 	"github.com/labstack/echo/v5"
 	"go.opentelemetry.io/otel/trace"
@@ -60,8 +61,7 @@ func TestRequestID(t *testing.T) {
 		requestID string
 	}{
 		{
-			name:      "リクエストにIDがなければ生成して返す",
-			requestID: "",
+			name: "リクエストにIDがなければ生成して返す",
 		},
 		{
 			name:      "リクエストのIDをそのまま返す",
@@ -125,18 +125,7 @@ func TestSecurityHeaders(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			e := New()
-			e.POST("/_/update", func(c *echo.Context) error {
-				return c.NoContent(http.StatusNoContent)
-			})
-
-			rec := httptest.NewRecorder()
-
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/_/update", nil)
-			req.Header.Set(echo.HeaderSecFetchSite, tt.secFetchSite)
-
-			e.ServeHTTP(rec, req)
-
+			rec := postUpdate(t, tt.secFetchSite)
 			if rec.Code != tt.wantStatus {
 				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
 			}
@@ -171,7 +160,16 @@ func TestPanicHidesDetail(t *testing.T) {
 	}
 }
 
-func TestCSRF(t *testing.T) {
+func TestCSRFAllowsSameOrigin(t *testing.T) {
+	t.Parallel()
+
+	rec := postUpdate(t, "same-origin")
+	if rec.Code != http.StatusNoContent {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusNoContent)
+	}
+}
+
+func TestCSRFRejects(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -185,14 +183,8 @@ func TestCSRF(t *testing.T) {
 			wantStatus:   http.StatusForbidden,
 		},
 		{
-			name:         "同じオリジンからのPOSTはハンドラーに届く",
-			secFetchSite: "same-origin",
-			wantStatus:   http.StatusNoContent,
-		},
-		{
-			name:         "Sec-Fetch-SiteもトークンもないPOSTは400を返す",
-			secFetchSite: "",
-			wantStatus:   http.StatusBadRequest,
+			name:       "Sec-Fetch-SiteもトークンもないPOSTは400を返す",
+			wantStatus: http.StatusBadRequest,
 		},
 	}
 
@@ -200,29 +192,7 @@ func TestCSRF(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			e := New()
-			e.POST("/_/update", func(c *echo.Context) error {
-				return c.NoContent(http.StatusNoContent)
-			})
-
-			rec := httptest.NewRecorder()
-
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/_/update", nil)
-			if tt.secFetchSite != "" {
-				req.Header.Set(echo.HeaderSecFetchSite, tt.secFetchSite)
-			}
-
-			e.ServeHTTP(rec, req)
-
-			if tt.wantStatus < http.StatusBadRequest {
-				if rec.Code != tt.wantStatus {
-					t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
-				}
-
-				return
-			}
-
-			assertProblemDetails(t, rec, tt.wantStatus)
+			assertProblemDetails(t, postUpdate(t, tt.secFetchSite), tt.wantStatus)
 		})
 	}
 }
@@ -287,7 +257,6 @@ func TestErrorResponse(t *testing.T) {
 			method:     http.MethodGet,
 			target:     "/_/missing",
 			wantStatus: http.StatusNotFound,
-			wantAllow:  "",
 		},
 	}
 
@@ -335,19 +304,11 @@ func TestAccessLog(t *testing.T) {
 	const (
 		accessLogMessage = "リクエストを処理しました"
 		userAgent        = "lixy-test"
-		traceID          = "0102030405060708090a0b0c0d0e0f10"
 	)
 
 	// リクエストの context に入れる、呼び出し元のスパン。
 	// OpenTelemetry のミドルウェアは、これを親にしてリクエストのスパンを作る。
-	parent := trace.NewSpanContext(trace.SpanContextConfig{
-		TraceID: trace.TraceID{
-			0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
-			0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10,
-		},
-		SpanID:     trace.SpanID{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08},
-		TraceFlags: trace.FlagsSampled,
-	})
+	parent := logtest.SpanContext()
 
 	tests := []struct {
 		name       string
@@ -364,13 +325,11 @@ func TestAccessLog(t *testing.T) {
 		{
 			name:       "定義していないパスもINFOで出す",
 			path:       "/_/missing",
-			query:      "",
 			wantStatus: http.StatusNotFound,
 		},
 		{
 			name:       "ハンドラーがエラーを返してもINFOで出す",
 			path:       "/_/fail",
-			query:      "",
 			wantStatus: http.StatusInternalServerError,
 		},
 	}
@@ -402,7 +361,12 @@ func TestAccessLog(t *testing.T) {
 				t.Errorf("ログにクエリの値が含まれる: %q", buf.String())
 			}
 
-			records := findLogRecords(t, &buf, accessLogMessage)
+			records := slices.DeleteFunc(
+				logtest.DecodeJSONLines(t, &buf),
+				func(record map[string]any) bool {
+					return record[slog.MessageKey] != accessLogMessage
+				},
+			)
 			if len(records) != 1 {
 				t.Fatalf("アクセスログ = %d 件, want 1 件: %q", len(records), buf.String())
 			}
@@ -418,7 +382,7 @@ func TestAccessLog(t *testing.T) {
 				// エラーのログと突き合わせられるよう、応答で返した ID と同じ値を出す。
 				"request_id": rec.Header().Get(echo.HeaderXRequestID),
 				// トレースと突き合わせられるよう、リクエストのスパンのトレースの ID を出す。
-				"trace_id": traceID,
+				"trace_id": logtest.TraceID,
 			}
 
 			for key, wantValue := range want {
@@ -438,29 +402,26 @@ func TestAccessLog(t *testing.T) {
 	}
 }
 
-// findLogRecords は JSON で 1 行ずつ書かれたログから、msg が message のレコードを返す。
-func findLogRecords(t *testing.T, buf *bytes.Buffer, message string) []map[string]any {
+// postUpdate は、状態を変える POST /_/update を足したサーバーに、Sec-Fetch-Site を secFetchSite にして POST する。
+// secFetchSite が空のときは Sec-Fetch-Site を付けない。
+func postUpdate(t *testing.T, secFetchSite string) *httptest.ResponseRecorder {
 	t.Helper()
 
-	var records []map[string]any
+	e := New()
+	e.POST("/_/update", func(c *echo.Context) error {
+		return c.NoContent(http.StatusNoContent)
+	})
 
-	scanner := bufio.NewScanner(buf)
-	for scanner.Scan() {
-		var record map[string]any
-		if err := json.Unmarshal(scanner.Bytes(), &record); err != nil {
-			t.Fatalf("ログを JSON として読めない: %v: %q", err, scanner.Text())
-		}
+	rec := httptest.NewRecorder()
 
-		if record[slog.MessageKey] == message {
-			records = append(records, record)
-		}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/_/update", nil)
+	if secFetchSite != "" {
+		req.Header.Set(echo.HeaderSecFetchSite, secFetchSite)
 	}
 
-	if err := scanner.Err(); err != nil {
-		t.Fatalf("ログを読めない: %v", err)
-	}
+	e.ServeHTTP(rec, req)
 
-	return records
+	return rec
 }
 
 // assertProblemDetails は応答が wantStatus の RFC 9457 の Problem Details であることを確かめる。
